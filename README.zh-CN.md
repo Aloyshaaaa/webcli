@@ -17,22 +17,38 @@
 
 ---
 
+## 一览
+
+| 模块 | 核心能力 |
+|---|---|
+| **多 Agent 终端** | 持久化托管 **Claude Code** / **Codex** / **Antigravity** / **Shell**，一键恢复历史对话 |
+| **文件与 PDF 编译** | 截图粘贴上传、终端路径直达、内置文件浏览器、LaTeX / Markdown / HTML 流式编译 PDF |
+| **本地 Overleaf** | 三栏 LaTeX IDE + PDF.js 连续预览 + **双向 SyncTeX**，直读本地文件（无需 Docker / MongoDB） |
+| **资源与 GPFS 监控** | 实时 Pod CPU/内存、会话进程归因，以及 GPFS 吞吐、延迟探针与 D 状态过载告警 |
+
+---
+
 ## 核心特性
 
-- **持久化 PTY 会话**：每个 CLI 跑在服务端托管的 PTY 中，自带 4 MiB 环形输出缓冲。关闭或刷新浏览器都不会中断任务，重新打开页面时历史输出自动回放。
-- **多 Agent 统一侧栏**：按 **Claude Code**、**Codex**、**Antigravity**、**Shell** 分文件夹管理；清晰区分「进行中」「其他终端运行中」「可恢复（含折叠记录与只读扫描的 CLI 历史会话）」，点一下即可恢复（`claude --resume` / `codex resume` / `agy --conversation`）。
-- **一键折叠与干净回收进程树**：折叠会话会将其收进「可恢复」置顶，同时干净终止整棵进程树（包含脱离会话的子 Agent 与 tmux 窗格）。
-- **粘贴截图 & 拖拽上传**：支持直接粘贴截图（`Cmd/Ctrl+V`）、把文件拖进终端或点击「上传文件」。文件保存到 `uploads/<日期>/`，路径自动填入当前输入框（Claude Code / Codex 会自动将图片转为 `[Image #1]` 附件）。
-- **终端文件路径可点击**：终端输出中的文件路径（`.pdf`、`.png`、`.md`、`.html` 等）可直接点击并在新标签页安全打开，隐藏目录（`.ssh`、`.secrets` 等）严格禁止访问。
-- **内置文件浏览器（`Alt+O`）**：直接浏览开发机工作目录、按名称/时间排序、递归搜索子目录、页内预览文本/代码/图片/PDF，支持下载、复制路径、一键插入当前终端，或直接跳转到编译 PDF / Overleaf 编辑。
-- **流式 PDF 编译器（`Alt+P`）**：自动扫描当前目录下的 `.tex`（优先识别 `main.tex` / 含 `\documentclass` 的主文件）、`.md` 和 `.html` 源文件，支持 **Tectonic** / `latexmk` / `xelatex` / `pdflatex` 与无头 **Chromium** 编译；左侧实时流式输出编译日志（报错可一键粘贴给当前 Agent 修复），右侧即时预览最新 PDF。
-- **本地版 Overleaf LaTeX IDE（`/overleaf.html`）**：无需 Docker / MongoDB，直接读写本地磁盘的完整三栏 LaTeX IDE：
-  - 左侧项目文件树 + 章节大纲 + 上传 / 新建 / 重命名 / 删除
-  - 中间 CodeMirror 5 编辑器，支持语法高亮、`\cite{}` / `\ref{}` 自动补全、保存即编译、错误行内联标注，以及外部改动自动同步与冲突保护（与终端里的 AI Agent 同时改论文也不会互相覆盖）
-  - 右侧 PDF.js 连续多页预览 + **SyncTeX 双向跳转**（「源码 → PDF」高亮定位，双击 PDF 任意段落反向跳回对应 `.tex` 源码行）
-- **实时资源与 GPFS 持久盘监控**：展示 Pod cgroup CPU / 内存占用、走势图、按类别汇总与 Top 进程（点击可直达对应会话）；同时监控 **GPFS / 集群共享存储**（VFS 吞吐与 IOPS、PSI I/O 压力、D 状态内核阻塞通道、元数据与 4 KiB 写+fsync 延迟探针、容量/Inode 使用率与过载告警）。
-- **可选 Persona 集成**：当宿主机安装 Persona 时，支持内置 HTTP + WebSocket 反向代理（`/persona-app/`）直连 Persona 官方网页端及本机节点/herdr 诊断面板。
-- **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端静态依赖全部本地打包（`xterm.js 6`、`CodeMirror 5`、`PDF.js 4`），完全支持离线与反向代理子路径（如 `code-server` 的 `/proxy/7788/`）。
+### 多 Agent 持久终端
+- **关页面不断线**：每个会话跑在服务端 PTY 中并保留 4 MiB 滚动缓冲，刷新或重连自动回放输出。
+- **统一侧栏管理**：按 CLI 分组展示进行中、外部终端、已折叠与只读历史会话，一键恢复（`claude --resume` / `codex resume` / `agy --conversation`）。
+- **干净折叠回收**：折叠会话收进「可恢复」置顶，同时彻底清理整棵进程树（含脱离会话的子 Agent 与 tmux 窗格）。
+
+### 文件浏览与截图上传
+- **截图粘贴 & 拖拽上传**：`Cmd/Ctrl+V` 贴图或拖拽文件自动存至 `uploads/<日期>/` 并填入路径（Claude / Codex 自动转为 `[Image #1]` 附件）。
+- **终端路径直达**：终端打印的 `.pdf` / `.png` / `.md` / `.html` 等路径可直接点击，在新标签页沙箱预览。
+- **内置文件浏览器（`Alt+O`）**：浏览目录、排序、递归搜子目录、页内预览代码/图片/PDF，并支持一键插入路径到当前终端。
+
+### PDF 编译与本地 Overleaf IDE
+- **流式 PDF 编译（`Alt+P`）**：支持 `tectonic` / `latexmk` / `xelatex` / `pdflatex` 及无头 Chromium（MD / HTML），实时看日志，报错可一键发给当前 Agent 修复。
+- **三栏本地 Overleaf（`/overleaf.html`）**：项目文件树 + 章节大纲 + CodeMirror 5（`\cite{}` / `\ref{}` 补全）+ PDF.js 多页预览。
+- **双向 SyncTeX & 冲突保护**：「源码 → PDF」高亮定位、双击 PDF 反向跳回源码行；兼容终端 Agent 外部修改并自动防覆盖。
+
+### 监控与零构建架构
+- **Pod / GPFS 监控**：实时 cgroup CPU/内存走势与进程归因，以及 GPFS 吞吐/IOPS、4 KiB 写+fsync 延迟探针与内核 D 状态阻塞告警。
+- **可选 Persona 代理**：宿主机装有 Persona 时，内置 `/persona-app/`（HTTP + WS）反向代理与节点/herdr 诊断面板。
+- **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端本地打包 `xterm.js 6` / `CodeMirror 5` / `PDF.js 4`，离线及 `/proxy/<port>/` 子路径开箱即用。
 
 ---
 

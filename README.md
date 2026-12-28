@@ -17,22 +17,38 @@
 
 ---
 
+## Highlights
+
+| Module | What you get |
+|---|---|
+| **Multi-Agent Terminal** | Persistent PTY sessions for **Claude Code**, **Codex**, **Antigravity** & **Shell** with one-click history resume |
+| **Files & PDF Compiler** | Clipboard screenshot upload, clickable terminal paths, file browser, and streaming LaTeX / MD / HTML → PDF |
+| **Local Overleaf IDE** | Three-pane LaTeX editor + live PDF.js viewer + bidirectional **SyncTeX** (no Docker or MongoDB) |
+| **Resource & GPFS Monitor** | Live cgroup CPU/RAM, per-session process attribution, and GPFS IOPS, latency & D-state overload alerts |
+
+---
+
 ## Features
 
-- **Persistent PTY Sessions** — Every CLI runs inside a server-owned PTY with a 4 MiB ring buffer. Close or refresh your browser anytime; sessions stay alive and scrollback replays smoothly when you reconnect.
-- **Unified Multi-Agent Sidebar** — Organizes **Claude Code**, **Codex**, **Antigravity**, and **Shell** into folders with live sessions, external terminal sessions, folded conversations, and read-only CLI history discovery (`claude --resume` / `codex resume` / `agy --conversation`).
-- **One-Click Fold & Clean Process-Tree Termination** — Folding a conversation moves it into the resumable list while cleanly terminating its entire process tree (including detached subagents and tmux panes).
-- **Clipboard Screenshots & Drag-and-Drop Uploads** — Paste screenshots (`Cmd/Ctrl+V`), drag files onto the terminal, or click Upload. Files save to `uploads/<date>/` and paths are inserted straight into the active CLI (automatically turning images into `[Image #1]` attachments in Claude Code / Codex).
-- **Clickable Terminal File Paths** — File paths printed in terminal output (`.pdf`, `.png`, `.md`, `.html`, etc.) are clickable and open directly in a new tab with sandboxed headers; hidden directories (`.ssh`, `.secrets`, etc.) are strictly blocked.
-- **Built-in File Browser (`Alt+O`)** — Browse workspace directories, sort by name or modification time, recursively search subdirectories, preview text/code/images/PDFs inline, copy or insert paths into the active terminal, or jump directly to PDF compilation / Overleaf.
-- **Streaming PDF Compiler (`Alt+P`)** — Auto-detects `.tex` (prioritizing `main.tex` / `\documentclass`), `.md`, and `.html` sources; compiles via **Tectonic** / `latexmk` / `xelatex` / `pdflatex` or headless **Chromium**, streams live compiler logs, lets you send errors directly to the active agent to fix, and previews the compiled PDF side-by-side.
-- **Local Overleaf LaTeX IDE (`/overleaf.html`)** — Full three-pane LaTeX IDE backed directly by local files (no Docker or MongoDB required):
-  - Project file tree + section outline + file upload / create / rename / delete
-  - CodeMirror 5 editor with syntax highlighting, `\cite{}` / `\ref{}` autocomplete, save-to-compile, inline error markers, and external-edit conflict protection (safe alongside AI agents editing the same repo)
-  - PDF.js continuous multi-page viewer + **bidirectional SyncTeX** (Source → PDF highlight, double-click PDF → exact `.tex` line)
-- **Live Resource & Storage Monitor** — Real-time cgroup CPU & memory meters, sparklines, grouped process breakdown (click a process to jump to its session), plus **GPFS / clustered storage monitoring** (VFS throughput/IOPS, PSI pressure, D-state kernel wait channels, metadata & 4 KiB write+fsync latency probes, capacity/inodes, and overload alerts).
-- **Optional Persona Integration** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`) and local node/herdr diagnostics modal when Persona is installed on the host.
-- **Zero Frontend Build Step** — Pure Python (`tornado` + stdlib) backend and vendored static assets (`xterm.js 6`, `CodeMirror 5`, `PDF.js 4`). Works offline and behind reverse proxies (e.g., `code-server`'s `/proxy/7788/`).
+### Multi-Agent Terminal Hub
+- **Never lose a session** — Server-owned PTYs with a 4 MiB scrollback buffer survive tab closes and browser reloads.
+- **Unified sidebar** — Groups live, external, folded, and read-only historical sessions (`claude --resume`, `codex resume`, `agy --conversation`).
+- **Clean fold & kill** — Folding moves a chat to *Resumable* and cleanly terminates its entire process tree (subagents & tmux panes).
+
+### Seamless File & Media Workflow
+- **Paste screenshots & drag-and-drop** — Saves to `uploads/<date>/` and inserts paths directly into the CLI (`[Image #1]` auto-attached in Claude / Codex).
+- **Clickable terminal paths** — Open `.pdf`, `.png`, `.md`, and `.html` paths printed in terminal output directly in a sandboxed tab.
+- **Built-in File Browser (`Alt+O`)** — Browse, sort, recursively search, preview text/images/PDFs inline, or insert paths into the active terminal.
+
+### PDF Compiler & Local Overleaf IDE
+- **Streaming PDF Compiler (`Alt+P`)** — Compiles `.tex` (`tectonic` / `latexmk` / `xelatex` / `pdflatex`) and `.md` / `.html` (Chromium) with live logs and one-click *Send Error to Agent*.
+- **Three-pane Local Overleaf (`/overleaf.html`)** — Project tree, section outline, CodeMirror 5 editor (`\cite{}` / `\ref{}` autocomplete), and multi-page PDF.js preview.
+- **Bidirectional SyncTeX & conflict safety** — Jump Source ↔ PDF in both directions; auto-syncs external agent edits with conflict protection.
+
+### Monitoring & Zero-Build Architecture
+- **Pod & GPFS telemetry** — Live cgroup CPU/RAM sparklines, process-to-session links, plus GPFS throughput/IOPS, 4 KiB write+fsync latency probes, and D-state wait alerts.
+- **Optional Persona proxy** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`) and local node/herdr diagnostics when Persona is installed.
+- **Zero frontend build** — Pure Python (`tornado` + stdlib) backend + vendored `xterm.js 6`, `CodeMirror 5`, and `PDF.js 4`; works offline and behind `/proxy/<port>/`.
 
 ---
 
