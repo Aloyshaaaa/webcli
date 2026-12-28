@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>webcli</title>
+  <meta name="theme-color" content="#14161a">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/x-icon" href="favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="vendor/xterm.css">
+  <link rel="stylesheet" href="style.css?v=9">
+</head>
+<body>
+  <div class="app" id="app">
+    <aside class="side" id="side" aria-label="会话">
+      <header class="brand">
+        <img class="logo-mark" src="icon.svg" alt="" width="24" height="24" aria-hidden="true">
+        <span class="brand-name">webcli</span>
+        <span class="host" id="host"></span>
+        <button class="icon-btn" id="themeBtn" title="切换主题" aria-label="切换主题">◐</button>
+      </header>
+
+      <div class="search">
+        <input type="search" id="search" placeholder="搜索对话、目录" aria-label="搜索对话" autocomplete="off" spellcheck="false">
+        <span class="conn" id="conn" title="连接状态"></span>
+      </div>
+      <nav class="tree" id="tree" role="tree" aria-label="CLI 与对话"></nav>
+
+      <footer class="side-foot">
+        <div class="side-tools">
+          <button class="btn side-tool" id="sideFilesBtn" type="button" aria-haspopup="dialog" title="浏览并打开开发机上的文件 (Alt+O)">文件</button>
+          <button class="btn side-tool" id="sidePdfBtn" type="button" aria-haspopup="dialog" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译</button>
+          <button class="btn side-tool overleaf-tool" id="sideOverleafBtn" type="button" title="在新标签页打开本地 Overleaf LaTeX 编辑器">Overleaf</button>
+        </div>
+        <button class="btn persona-entry" id="personaBtn" type="button" aria-pressed="false" hidden>Persona <span aria-hidden="true">›</span></button>
+        <button class="mon" id="monBtn" type="button" aria-haspopup="dialog" title="资源监控：点开看 CPU、内存与 GPFS 持久盘详情">
+          <span class="mon-row"><span class="mon-label">CPU</span><span class="meter" id="cpuMeter"><i></i></span><span class="mon-val" id="cpuVal">…</span></span>
+          <span class="mon-row"><span class="mon-label">内存</span><span class="meter" id="memMeter"><i></i></span><span class="mon-val" id="memVal">…</span></span>
+          <span class="mon-row"><span class="mon-label">GPFS</span><span class="meter" id="gpfsMeter"><i></i></span><span class="mon-val" id="gpfsVal">…</span></span>
+        </button>
+        <p class="keys"><kbd>Alt</kbd>+<kbd>N</kbd> 新建 · <kbd>Alt</kbd>+<kbd>O</kbd> 文件 · <kbd>Alt</kbd>+<kbd>P</kbd> 编译 · <kbd>Alt</kbd>+<kbd>B</kbd> 侧栏</p>
+      </footer>
+    </aside>
+
+    <main class="main">
+      <div class="bar" id="bar" hidden>
+        <button class="icon-btn" id="sideBtn" title="侧栏 (Alt+B)" aria-label="切换侧栏"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+        <span class="dot" id="barDot"></span>
+        <span class="bar-name" id="barName"></span>
+        <span class="bar-cwd" id="barCwd" title="工作目录"></span>
+        <span class="spacer"></span>
+        <span class="bar-status" id="barStatus"></span>
+        <button class="chip" id="loadChip" type="button" hidden></button>
+        <button class="btn" id="transcriptBtn" hidden>对话记录</button>
+        <button class="btn ghost" id="filesBtn" type="button" title="浏览并打开开发机上的文件 (Alt+O)">打开文件</button>
+        <button class="btn ghost" id="pdfBtn" type="button" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译 PDF</button>
+        <button class="btn ghost" id="overleafBtn" type="button" title="在新标签页打开本地 Overleaf LaTeX 编辑器">Overleaf</button>
+        <button class="btn ghost" id="attachBtn" title="上传文件到开发机并把路径填进输入框；也可以直接粘贴截图或把文件拖进终端">上传文件</button>
+        <input type="file" id="fileInput" multiple hidden>
+        <button class="btn ghost" id="renameBtn">重命名</button>
+        <button class="btn ghost" id="restartBtn" hidden>重新启动</button>
+        <button class="btn danger" id="killBtn">结束</button>
+      </div>
+      <div class="terms" id="terms"></div>
+      <section class="persona-view" id="personaView" aria-label="Persona 官方网页端" hidden>
+        <div class="bar persona-bar">
+          <button class="icon-btn" id="personaSideBtn" title="侧栏 (Alt+B)" aria-label="切换侧栏"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+          <span class="dot persona-state" id="personaViewDot" data-state="connecting"></span>
+          <span class="bar-name">Persona</span>
+          <span class="bar-status" id="personaViewMeta">连接中…</span>
+          <span class="spacer"></span>
+          <button class="btn ghost" id="personaViewReload" type="button" title="重新加载 Persona 官方网页端">刷新</button>
+          <button class="btn ghost" id="personaViewTab" type="button" title="在新标签页打开完整 Persona 官方网页端">新标签页</button>
+          <button class="btn ghost" id="personaDiagBtn" type="button" aria-haspopup="dialog" title="查看本机 Persona Link、Node 体检与 herdr 终端诊断">节点诊断</button>
+          <button class="btn" id="personaBackBtn" type="button" title="返回 CLI 终端">返回终端</button>
+        </div>
+        <div class="persona-stage" id="personaStage">
+          <iframe class="persona-frame" id="personaFrame" title="Persona 官方网页端" allow="clipboard-read; clipboard-write; microphone" hidden></iframe>
+          <div class="persona-fallback" id="personaFallback" hidden>
+            <div class="persona-fallback-card">
+              <h2 id="personaFallbackTitle">正在连接 Persona 官方网页端…</h2>
+              <p id="personaFallbackDesc"></p>
+              <pre class="persona-fallback-cmd" id="personaFallbackCmd" hidden></pre>
+              <form class="persona-url-form" id="personaUrlForm" hidden>
+                <input type="url" id="personaCustomUrl" placeholder="例如 http://localhost:18660/" autocomplete="off" spellcheck="false" aria-label="自定义 Persona 地址">
+                <button class="btn" type="submit">直接打开</button>
+                <button class="btn ghost" id="personaClearUrlBtn" type="button" hidden>恢复内置代理</button>
+              </form>
+              <div class="persona-fallback-actions">
+                <button class="btn primary" id="personaRetryBtn" type="button">重试连接</button>
+                <button class="btn" id="personaFallbackDiagBtn" type="button">打开节点诊断</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div class="welcome" id="welcome">
+        <button class="btn welcome-side" id="welcomeSideBtn" type="button" aria-label="切换侧栏">侧栏</button>
+        <div class="welcome-card">
+          <img class="welcome-icon" src="icon.svg" alt="webcli" width="64" height="64">
+          <h1>在浏览器里用 Claude / Codex / Agy</h1>
+          <p>会话跑在开发机上，关掉或刷新页面不会断，回来时内容会补回来。</p>
+          <div class="welcome-actions">
+            <button class="btn primary" data-kind="claude">新建 Claude</button>
+            <button class="btn" data-kind="codex">新建 Codex</button>
+            <button class="btn" data-kind="agy">新建 Agy</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="dlg" id="transcriptDlg" aria-labelledby="transcriptTitle">
+    <form method="dialog"><h2 id="transcriptTitle">Codex 对话记录</h2><button class="btn">关闭</button></form>
+    <div id="transcriptBody" tabindex="0"></div>
+  </dialog>
+
+  <dialog class="dlg" id="newDlg" aria-labelledby="newTitle">
+    <form method="dialog" id="newForm">
+      <h2 id="newTitle">新建会话</h2>
+      <fieldset class="seg" id="kindSeg">
+        <legend>CLI</legend>
+        <label><input type="radio" name="kind" value="claude" checked><span><i class="dot k-claude"></i>Claude</span></label>
+        <label><input type="radio" name="kind" value="codex"><span><i class="dot k-codex"></i>Codex</span></label>
+        <label><input type="radio" name="kind" value="agy"><span><i class="dot k-agy"></i>Agy</span></label>
+        <label><input type="radio" name="kind" value="shell"><span><i class="dot k-shell"></i>Shell</span></label>
+      </fieldset>
+
+      <label class="field">
+        <span>工作目录</span>
+        <input name="cwd" id="cwdInput" list="cwdList" autocomplete="off" spellcheck="false" required>
+        <datalist id="cwdList"></datalist>
+      </label>
+      <div class="chips" id="recentChips" aria-label="最近目录"></div>
+
+      <fieldset class="seg small">
+        <legend>对话</legend>
+        <label><input type="radio" name="mode" value="new" checked><span>新对话</span></label>
+        <label><input type="radio" name="mode" value="continue"><span>继续上一次</span></label>
+      </fieldset>
+
+      <label class="field">
+        <span>额外参数 <em>可选</em></span>
+        <input name="args" id="argsInput" autocomplete="off" spellcheck="false" placeholder="例如 -m claude-opus-5-5">
+      </label>
+      <label class="field">
+        <span>名称 <em>可选</em></span>
+        <input name="name" maxlength="40" autocomplete="off">
+      </label>
+      <p class="cmd-preview" id="cmdPreview"></p>
+      <p class="form-err" id="formErr" role="alert"></p>
+
+      <div class="dlg-actions">
+        <button class="btn ghost" value="cancel" formnovalidate>取消</button>
+        <button class="btn primary" value="ok" id="createBtn">启动</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dlg mon-dlg" id="monDlg" aria-labelledby="monTitle">
+    <div class="mon-panel">
+      <header class="mon-head">
+        <h2 id="monTitle">资源监控</h2>
+        <span class="mon-sub" id="monSub"></span>
+        <button class="icon-btn" id="monClose" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="tiles">
+        <section class="tile" aria-labelledby="cpuTileH">
+          <h3 id="cpuTileH">CPU</h3>
+          <p class="hero" id="cpuHero">…</p>
+          <span class="meter big" id="cpuMeterBig"><i></i></span>
+          <p class="tile-sub" id="cpuSub"></p>
+          <div class="spark" id="cpuSpark" data-unit="核"></div>
+        </section>
+        <section class="tile" aria-labelledby="memTileH">
+          <h3 id="memTileH">内存</h3>
+          <p class="hero" id="memHero">…</p>
+          <span class="meter big" id="memMeterBig"><i></i></span>
+          <p class="tile-sub" id="memSub"></p>
+          <div class="spark" id="memSpark" data-unit="GiB"></div>
+        </section>
+      </div>
+      <div class="gpfs-head">
+        <h3 class="sec-h">持久盘 GPFS <span class="gpfs-mount" id="gpfsMount"></span></h3>
+        <span class="gpfs-pill" id="gpfsStatePill" data-level="ok">检测中…</span>
+        <span class="gpfs-reasons" id="gpfsReasons"></span>
+        <button class="btn ghost small-btn" id="gpfsProbeBtn" type="button" title="在持久盘上立即执行一次 4 KiB 写+fsync+读延迟探测">立即探测延迟</button>
+      </div>
+      <div class="tiles">
+        <section class="tile" aria-labelledby="gpfsIoTileH">
+          <h3 id="gpfsIoTileH">GPFS I/O 吞吐</h3>
+          <p class="hero" id="gpfsIoHero">…</p>
+          <p class="tile-sub" id="gpfsIoSub"></p>
+          <p class="tile-sub" id="gpfsPsiSub"></p>
+          <div class="spark" id="gpfsIoSpark" data-unit="MiB/s"></div>
+        </section>
+        <section class="tile" aria-labelledby="gpfsLoadTileH">
+          <h3 id="gpfsLoadTileH">GPFS 过载 / 延迟 / 容量</h3>
+          <p class="hero" id="gpfsLoadHero">…</p>
+          <span class="meter big" id="gpfsMeterBig"><i></i></span>
+          <p class="tile-sub" id="gpfsLatSub"></p>
+          <p class="tile-sub" id="gpfsCapSub"></p>
+          <div class="spark" id="gpfsLatSpark" data-unit="ms"></div>
+        </section>
+      </div>
+      <h3 class="sec-h">GPFS 阻塞与高 I/O 进程</h3>
+      <table class="mon-table" id="gpfsTable">
+        <thead><tr><th scope="col">阻塞 / 状态</th><th scope="col" class="num">读速率</th><th scope="col" class="num">写速率</th><th scope="col" class="num">IOPS</th><th scope="col" class="num">PID</th><th scope="col">命令</th><th scope="col">所属会话</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h3 class="sec-h">按类别</h3>
+      <table class="mon-table" id="grpTable">
+        <thead><tr><th scope="col">类别</th><th scope="col" class="num">CPU</th><th scope="col" class="num">内存</th><th scope="col" class="num">进程</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <h3 class="sec-h">最耗资源的进程</h3>
+      <table class="mon-table" id="topTable">
+        <thead><tr><th scope="col" class="num">CPU</th><th scope="col" class="num">内存</th><th scope="col" class="num">PID</th><th scope="col">命令</th><th scope="col">所属会话</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="mon-note">每 3 秒刷新。CPU/内存来自 Pod cgroup；GPFS 吞吐与 IOPS 来自进程 /proc/&lt;pid&gt;/io（含集群文件读写），阻塞来自 D 状态线程内核等待通道（如 GPFS 的 cxiWaitEventWait / down），延迟通过轻量探针（2.5s 超时保护）测量，容量与 Inode 来自 statvfs。</p>
+    </div>
+  </dialog>
+
+  <dialog class="dlg mon-dlg persona-dlg" id="personaDlg" aria-labelledby="personaTitle">
+    <div class="mon-panel">
+      <header class="mon-head persona-head">
+        <h2 id="personaTitle">Persona 节点诊断</h2>
+        <span class="mon-sub" id="personaUpdated"></span>
+        <button class="btn" id="personaRefresh" type="button">刷新</button>
+        <button class="icon-btn" id="personaClose" type="button" aria-label="关闭 Persona" autofocus>×</button>
+      </header>
+      <section class="tile persona-health" aria-label="Persona 状态">
+        <div>
+          <h3>Persona Link</h3>
+          <p class="persona-health-state" id="personaLink">读取中…</p>
+          <dl class="persona-link-fields" id="personaLinkFields"></dl>
+        </div>
+        <div>
+          <h3>Node 体检</h3>
+          <p class="persona-health-state" id="personaDoctor">读取中…</p>
+          <p class="tile-sub" id="personaDoctorMeta"></p>
+          <details class="persona-checks" id="personaChecks" hidden>
+            <summary>检查详情</summary>
+            <ul id="personaCheckList"></ul>
+          </details>
+        </div>
+      </section>
+      <p class="form-err persona-notice" id="personaError" role="alert"></p>
+      <div class="persona-grid">
+        <section class="persona-browser" aria-labelledby="personaTreeTitle">
+          <header class="persona-section-head">
+            <h3 id="personaTreeTitle">herdr 工作区</h3>
+            <span id="personaCount"></span>
+          </header>
+          <form class="persona-scope-editor" id="personaScopeEditor" hidden>
+            <label class="field">
+              <span id="personaScopeLabel"></span>
+              <input id="personaScopeInput" maxlength="80" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="persona-actions">
+              <button class="btn ghost" id="personaScopeCancel" type="button">取消</button>
+              <button class="btn primary" id="personaScopeSubmit" type="submit">保存</button>
+            </div>
+          </form>
+          <div class="persona-tree" id="personaTree" aria-label="工作区与 Agent" tabindex="0"></div>
+        </section>
+        <section class="persona-detail" id="personaDetail" aria-label="Agent 详情">
+          <p class="persona-empty" id="personaEmpty">选择一个 Agent 查看详情与终端。</p>
+          <div id="personaAgent" hidden>
+            <header class="persona-detail-header">
+              <div class="persona-agent-meta" id="personaDetailMeta"></div>
+              <h3 id="personaAgentName"></h3>
+              <p id="personaTerminalTitle" hidden></p>
+              <p class="persona-path" id="personaCwd" hidden></p>
+              <p class="persona-scope-meta" id="personaScopeMeta" hidden></p>
+              <p id="personaTodo" hidden></p>
+              <div class="persona-actions" id="personaActions">
+                <button class="btn primary" id="personaPromptBtn" type="button" data-action="prompt">发 Prompt</button>
+                <button class="btn" id="personaRenameBtn" type="button" data-action="rename">重命名</button>
+                <button class="btn" id="personaFocusBtn" type="button" data-action="focus" title="在 herdr 中聚焦">聚焦</button>
+                <button class="btn danger" id="personaCloseBtn" type="button" data-action="close">结束</button>
+              </div>
+              <form class="persona-editor" id="personaEditor" hidden>
+                <label class="field" id="personaEditorField">
+                  <span id="personaEditorLabel"></span>
+                  <input id="personaRenameInput" maxlength="32" autocomplete="off" spellcheck="false" hidden>
+                  <textarea id="personaPromptInput" maxlength="4000" rows="3" spellcheck="false" hidden></textarea>
+                </label>
+                <p id="personaConfirm" hidden></p>
+                <div class="persona-actions">
+                  <button class="btn ghost" id="personaCancel" type="button">取消</button>
+                  <button class="btn" id="personaSubmit" type="submit"></button>
+                </div>
+              </form>
+              <p class="persona-feedback" id="personaFeedback" role="status"></p>
+            </header>
+            <div class="persona-section-head persona-terminal-head">
+              <h4>终端输出</h4>
+              <span>当前画面 · 只读</span>
+            </div>
+            <p class="persona-empty" id="personaOutputMessage"></p>
+            <pre id="personaOutput" tabindex="0" aria-label="终端输出" hidden></pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dlg tool-dlg files-dlg" id="filesDlg" aria-labelledby="filesTitle">
+    <div class="tool-panel">
+      <header class="tool-head">
+        <h2 id="filesTitle">打开文件</h2>
+        <form class="tool-jump" id="filesJumpForm">
+          <input type="text" id="filesPathInput" list="filesDirList" placeholder="输入目录或文件路径，回车打开…" autocomplete="off" spellcheck="false" aria-label="目录或文件路径">
+          <datalist id="filesDirList"></datalist>
+          <button class="btn" type="submit">前往</button>
+        </form>
+        <button class="btn ghost" id="filesUpBtn" type="button" title="上级目录">上级</button>
+        <button class="btn ghost" id="filesCwdBtn" type="button" title="跳到当前会话目录" hidden>当前目录</button>
+        <button class="btn ghost" id="filesRefreshBtn" type="button">刷新</button>
+        <button class="icon-btn" id="filesClose" type="button" aria-label="关闭文件浏览器">×</button>
+      </header>
+      <div class="files-nav">
+        <nav class="files-crumbs" id="filesCrumbs" aria-label="路径导航"></nav>
+        <div class="chips files-recent" id="filesRecent" aria-label="常用目录"></div>
+      </div>
+      <p class="form-err tool-err" id="filesError" role="alert"></p>
+      <div class="files-grid">
+        <section class="files-list-pane" aria-label="文件列表">
+          <div class="files-toolbar">
+            <input type="search" id="filesFilter" placeholder="过滤文件名，回车搜子目录…" autocomplete="off" spellcheck="false" aria-label="过滤或搜索文件">
+            <button class="btn ghost small-btn" id="filesSearchBtn" type="button" title="在当前目录及子目录中递归搜索">搜子目录</button>
+            <button class="btn ghost small-btn" id="filesSortBtn" type="button" title="切换排序方式">名称</button>
+          </div>
+          <div class="files-list-meta">
+            <span id="filesCount">…</span>
+            <button class="link" id="filesExitSearch" type="button" hidden>返回目录列表</button>
+          </div>
+          <div class="files-list" id="filesList" role="listbox" aria-label="目录内容"></div>
+        </section>
+        <section class="files-preview-pane" aria-label="文件预览">
+          <p class="tool-empty" id="filesEmpty">选择左侧文件查看预览，双击或点「新标签页打开」直接在浏览器中打开。</p>
+          <div class="files-viewer" id="filesViewer" hidden>
+            <header class="files-viewer-head">
+              <div class="files-viewer-info">
+                <strong id="filesFileName"></strong>
+                <span class="files-viewer-meta" id="filesFileMeta"></span>
+                <span class="files-viewer-path" id="filesFilePath"></span>
+              </div>
+              <div class="files-viewer-actions">
+                <button class="btn primary small-btn" id="filesCompileBtn" type="button" hidden>编译 PDF</button>
+                <button class="btn small-btn" id="filesOverleafBtn" type="button" hidden>Overleaf 编辑</button>
+                <button class="btn small-btn" id="filesOpenTabBtn" type="button">新标签页打开</button>
+                <button class="btn ghost small-btn" id="filesDownloadBtn" type="button">下载</button>
+                <button class="btn ghost small-btn" id="filesInsertBtn" type="button" title="把文件路径填进当前终端">插入路径</button>
+                <button class="btn ghost small-btn" id="filesCopyPathBtn" type="button">复制路径</button>
+              </div>
+            </header>
+            <div class="files-preview-body" id="filesPreviewBody">
+              <p class="tool-empty" id="filesPreviewMsg" hidden></p>
+              <div class="files-text-wrap" id="filesTextWrap" hidden>
+                <div class="files-text-bar">
+                  <span id="filesTextInfo"></span>
+                  <div class="files-text-actions">
+                    <button class="btn ghost small-btn" id="filesLoadPartialBtn" type="button" hidden>加载前 256 KiB</button>
+                    <label class="tool-chk"><input type="checkbox" id="filesWrapToggle" checked> 自动换行</label>
+                    <button class="btn ghost small-btn" id="filesCopyTextBtn" type="button">复制内容</button>
+                  </div>
+                </div>
+                <pre class="files-text wrap" id="filesText" tabindex="0"></pre>
+              </div>
+              <div class="files-img-wrap" id="filesImgWrap" hidden>
+                <img id="filesImg" alt="">
+                <span class="files-img-meta" id="filesImgMeta"></span>
+              </div>
+              <iframe class="pdf-frame" id="filesPdfFrame" title="PDF 预览" hidden></iframe>
+              <div class="files-bin-wrap" id="filesBinWrap" hidden>
+                <p id="filesBinMsg">此文件类型不支持页内预览。</p>
+                <div class="files-bin-actions">
+                  <button class="btn primary" id="filesBinOpenBtn" type="button">新标签页打开</button>
+                  <button class="btn" id="filesBinDownloadBtn" type="button">下载文件</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="dlg tool-dlg pdf-dlg" id="pdfDlg" aria-labelledby="pdfTitle">
+    <div class="tool-panel">
+      <header class="tool-head">
+        <h2 id="pdfTitle">编译 PDF</h2>
+        <span class="pdf-status" id="pdfStatus" data-state="idle">就绪</span>
+        <span class="spacer"></span>
+        <button class="btn ghost" id="pdfBrowseBtn" type="button">浏览选择文件</button>
+        <button class="icon-btn" id="pdfClose" type="button" aria-label="关闭编译 PDF">×</button>
+      </header>
+      <form class="pdf-controls" id="pdfForm">
+        <div class="pdf-row">
+          <input type="text" id="pdfSource" list="pdfSourceList" placeholder="输入 .tex / .md / .html 文件或 LaTeX 项目目录路径" autocomplete="off" spellcheck="false" required aria-label="源文件路径">
+          <datalist id="pdfSourceList"></datalist>
+          <select id="pdfEngine" aria-label="编译引擎">
+            <option value="auto">引擎：自动</option>
+            <option value="tectonic">Tectonic (LaTeX)</option>
+            <option value="chrome">Chromium (MD / HTML)</option>
+            <option value="latexmk">latexmk</option>
+            <option value="xelatex">XeLaTeX</option>
+            <option value="pdflatex">pdfLaTeX</option>
+          </select>
+          <button class="btn primary" id="pdfRunBtn" type="submit">编译 PDF</button>
+          <button class="btn danger" id="pdfCancelBtn" type="button" hidden>取消编译</button>
+        </div>
+        <div class="pdf-opts">
+          <input type="text" id="pdfOutDir" placeholder="输出目录（留空默认同目录，如 build）" autocomplete="off" spellcheck="false" aria-label="输出目录">
+          <label class="tool-chk" title="Tectonic 仅使用本地缓存的宏包，不联网下载"><input type="checkbox" id="pdfOffline"> 仅离线缓存 (-C)</label>
+          <label class="tool-chk" title="保留 .log / .aux 等中间文件"><input type="checkbox" id="pdfKeepLogs"> 保留中间文件</label>
+        </div>
+        <div class="chips pdf-cands" id="pdfCandidates" aria-label="可选源文件与最近编译"></div>
+      </form>
+      <p class="form-err tool-err" id="pdfError" role="alert"></p>
+      <div class="pdf-grid">
+        <section class="pdf-log-pane" aria-label="编译日志">
+          <header class="tool-pane-head">
+            <h3>编译日志</h3>
+            <span id="pdfLogStats"></span>
+            <span class="spacer"></span>
+            <button class="btn ghost small-btn" id="pdfSendErrBtn" type="button" hidden title="把编译报错粘贴到当前终端，让 Agent 协助修复">发给当前会话</button>
+            <button class="btn ghost small-btn" id="pdfCopyLogBtn" type="button">复制日志</button>
+          </header>
+          <pre class="pdf-log" id="pdfLog" tabindex="0">选择源文件后点击「编译 PDF」（快捷键 Ctrl+Enter）。</pre>
+        </section>
+        <section class="pdf-preview-pane" aria-label="PDF 预览">
+          <header class="tool-pane-head">
+            <h3>PDF 预览</h3>
+            <span class="pdf-out-info" id="pdfOutInfo"></span>
+            <span class="spacer"></span>
+            <button class="btn ghost small-btn" id="pdfRecompileBtn" type="button" hidden>重新编译</button>
+            <button class="btn ghost small-btn" id="pdfOpenTabBtn" type="button" hidden>新标签页打开</button>
+            <button class="btn ghost small-btn" id="pdfDownloadBtn" type="button" hidden>下载</button>
+            <button class="btn ghost small-btn" id="pdfInsertBtn" type="button" hidden>插入路径</button>
+            <button class="btn ghost small-btn" id="pdfCopyPathBtn" type="button" hidden>复制路径</button>
+          </header>
+          <div class="pdf-preview-body">
+            <p class="tool-empty" id="pdfPreviewMsg">编译成功后会在此直接预览最新 PDF，无需重启对话。</p>
+            <iframe class="pdf-frame" id="pdfFrame" title="编译结果 PDF 预览" hidden></iframe>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/xterm.js"></script>
+  <script src="vendor/addon-fit.js"></script>
+  <script src="vendor/addon-webgl.js"></script>
+  <script src="vendor/addon-unicode11.js"></script>
+  <script src="vendor/addon-clipboard.js"></script>
+  <script src="vendor/addon-web-links.js"></script>
+  <script src="app.js?v=12"></script>
+</body>
+</html>

@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Deep obsidian slate glass surface -->
+    <linearGradient id="bg" x1="120" y1="18" x2="392" y2="494" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#282d38"/>
+      <stop offset="38%" stop-color="#1b1f27"/>
+      <stop offset="100%" stop-color="#101218"/>
+    </linearGradient>
+
+    <!-- Overhead glass sheen -->
+    <radialGradient id="topSheen" cx="50%" cy="6%" r="68%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.11"/>
+      <stop offset="52%" stop-color="#ffffff" stop-opacity="0.025"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Warm terracotta ambient bloom behind the sculpted '>' -->
+    <radialGradient id="warmBloom" cx="40%" cy="56%" r="36%">
+      <stop offset="0%" stop-color="#e87e58" stop-opacity="0.34"/>
+      <stop offset="52%" stop-color="#d97757" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#d97757" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Cool silver-blue ambient bloom behind the '_' cursor -->
+    <radialGradient id="coolBloom" cx="66%" cy="74%" r="28%">
+      <stop offset="0%" stop-color="#d8e6ff" stop-opacity="0.22"/>
+      <stop offset="58%" stop-color="#8bb4ff" stop-opacity="0.05"/>
+      <stop offset="100%" stop-color="#4c8df6" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Subtle top-left glow behind the 3 agent dots -->
+    <radialGradient id="dotsBloom" cx="27%" cy="18%" r="22%">
+      <stop offset="0%" stop-color="#5c9eff" stop-opacity="0.09"/>
+      <stop offset="100%" stop-color="#5c9eff" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Outer glass rim highlight -->
+    <linearGradient id="outerRim" x1="256" y1="18" x2="256" y2="494" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.42"/>
+      <stop offset="18%" stop-color="#cdd6e6" stop-opacity="0.20"/>
+      <stop offset="78%" stop-color="#9aa6bc" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.26"/>
+    </linearGradient>
+
+    <!-- Inner recessed bezel stroke -->
+    <linearGradient id="innerRim" x1="256" y1="22" x2="256" y2="490" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="#000000" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.06"/>
+    </linearGradient>
+
+    <!-- Chiseled copper-terracotta facet gradients -->
+    <linearGradient id="fTopCap" x1="112" y1="168" x2="178" y2="196" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe5d6"/>
+      <stop offset="55%" stop-color="#fbc2a4"/>
+      <stop offset="100%" stop-color="#f2a27d"/>
+    </linearGradient>
+    <linearGradient id="fUpperLight" x1="158" y1="176" x2="278" y2="288" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f8b693"/>
+      <stop offset="55%" stop-color="#ea8d66"/>
+      <stop offset="100%" stop-color="#db734f"/>
+    </linearGradient>
+    <linearGradient id="fUpperShade" x1="114" y1="176" x2="254" y2="288" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#d56e4b"/>
+      <stop offset="55%" stop-color="#be5636"/>
+      <stop offset="100%" stop-color="#a84729"/>
+    </linearGradient>
+    <linearGradient id="fLowerLight" x1="248" y1="286" x2="120" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffd0b8"/>
+      <stop offset="48%" stop-color="#f29b73"/>
+      <stop offset="100%" stop-color="#dc7550"/>
+    </linearGradient>
+    <linearGradient id="fLowerShade" x1="278" y1="286" x2="152" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dc7450"/>
+      <stop offset="55%" stop-color="#be5636"/>
+      <stop offset="100%" stop-color="#9e3e22"/>
+    </linearGradient>
+    <linearGradient id="fBotCap" x1="114" y1="398" x2="174" y2="380" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#bd5636"/>
+      <stop offset="100%" stop-color="#8f361c"/>
+    </linearGradient>
+
+    <!-- Brushed frosted silver cursor bar -->
+    <linearGradient id="cursorFace" x1="266" y1="358" x2="404" y2="404" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7f9fd"/>
+      <stop offset="48%" stop-color="#dde4ef"/>
+      <stop offset="100%" stop-color="#bac5d6"/>
+    </linearGradient>
+    <linearGradient id="cursorRim" x1="335" y1="358" x2="335" y2="400" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92"/>
+      <stop offset="40%" stop-color="#ffffff" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#627086" stop-opacity="0.7"/>
+    </linearGradient>
+
+    <!-- Soft shadows & glow -->
+    <filter id="chevGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#d96b45" flood-opacity="0.32"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#050608" flood-opacity="0.65"/>
+    </filter>
+    <filter id="cursorGlow" x="-50%" y="-140%" width="200%" height="380%">
+      <feDropShadow dx="0" dy="4" stdDeviation="14" flood-color="#dce8ff" flood-opacity="0.30"/>
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#040508" flood-opacity="0.65"/>
+    </filter>
+
+    <clipPath id="squircle">
+      <rect x="18" y="18" width="476" height="476" rx="112"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#squircle)">
+    <!-- Obsidian glass surface + ambient light pools -->
+    <rect x="18" y="18" width="476" height="476" fill="url(#bg)"/>
+    <rect x="18" y="18" width="476" height="476" fill="url(#topSheen)"/>
+    <rect x="18" y="18" width="476" height="476" fill="url(#dotsBloom)"/>
+    <rect x="18" y="18" width="476" height="476" fill="url(#warmBloom)"/>
+    <rect x="18" y="18" width="476" height="476" fill="url(#coolBloom)"/>
+
+    <!-- Three jewel AI agent dots (Claude, Codex, Antigravity) -->
+    <g>
+      <circle cx="96" cy="86" r="13.5" fill="#e07552"/>
+      <circle cx="92.5" cy="82" r="4" fill="#ffd9c7" fill-opacity="0.45"/>
+      <circle cx="138" cy="86" r="13.5" fill="#13ad84"/>
+      <circle cx="134.5" cy="82" r="4" fill="#aef7e2" fill-opacity="0.45"/>
+      <circle cx="180" cy="86" r="13.5" fill="#4f8ef7"/>
+      <circle cx="176.5" cy="82" r="4" fill="#cce1ff" fill-opacity="0.5"/>
+    </g>
+
+    <!-- Sculpted, chiseled 3D copper-terracotta '>' prompt chevron -->
+    <g filter="url(#chevGlow)" stroke-linejoin="round">
+      <polygon points="116,174 174,174 156,198" fill="url(#fTopCap)"/>
+      <polygon points="174,174 282,286 254,286 156,198" fill="url(#fUpperLight)"/>
+      <polygon points="116,174 156,198 254,286 226,286" fill="url(#fUpperShade)"/>
+      <polygon points="226,286 254,286 156,374 116,398" fill="url(#fLowerLight)"/>
+      <polygon points="254,286 282,286 174,398 156,374" fill="url(#fLowerShade)"/>
+      <polygon points="116,398 156,374 174,398" fill="url(#fBotCap)"/>
+
+      <!-- Specular ridge highlights -->
+      <path d="M118 175 L173 175" stroke="#fff3eb" stroke-opacity="0.72" stroke-width="2" stroke-linecap="round"/>
+      <path d="M156 198 L254 286" stroke="#ffdfcc" stroke-opacity="0.38" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M254 286 L156 374" stroke="#ffe7d9" stroke-opacity="0.55" stroke-width="2" stroke-linecap="round"/>
+      <path d="M226 286 L282 286" stroke="#ffffff" stroke-opacity="0.22" stroke-width="1.5"/>
+    </g>
+
+    <!-- Brushed frosted silver '_' cursor block -->
+    <g filter="url(#cursorGlow)">
+      <rect x="266" y="358" width="138" height="42" rx="10" fill="url(#cursorFace)"/>
+      <rect x="267.5" y="359.5" width="135" height="39" rx="8.5" stroke="url(#cursorRim)" stroke-width="2.5"/>
+      <line x1="278" y1="362" x2="392" y2="362" stroke="#ffffff" stroke-opacity="0.75" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- Double precision glass bevel rim -->
+  <rect x="22" y="22" width="468" height="468" rx="108" stroke="url(#innerRim)" stroke-width="2"/>
+  <rect x="19" y="19" width="474" height="474" rx="111" stroke="url(#outerRim)" stroke-width="3"/>
+</svg>

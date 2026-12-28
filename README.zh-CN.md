@@ -1,0 +1,173 @@
+<p align="center">
+  <img src="assets/banner.svg" alt="webcli — 面向 AI 编程 CLI 与本地 LaTeX 的持久化浏览器工作台" width="100%">
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.1-red.svg" alt="License: MITNC-1.1"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776ab.svg" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/backend-Tornado%20%2B%20PTY-10a37f.svg" alt="Tornado + PTY">
+  <img src="https://img.shields.io/badge/frontend-Zero%20Build%20(xterm.js%20%2B%20CodeMirror%20%2B%20PDF.js)-4c8df6.svg" alt="零构建前端">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <strong>简体中文</strong>
+</p>
+
+**webcli** 是一个轻量级、自托管、零前端构建的浏览器终端工作台：用于在 Linux 开发机或容器上持久运行 **Claude Code**、**Codex**、**Antigravity** 和普通 Shell，并内置 **文件浏览器**、**PDF 编译器**、**本地三栏 Overleaf LaTeX IDE（支持双向 SyncTeX）** 以及 **Pod / GPFS 持久盘实时资源监控**。
+
+---
+
+## 核心特性
+
+- **持久化 PTY 会话**：每个 CLI 跑在服务端托管的 PTY 中，自带 4 MiB 环形输出缓冲。关闭或刷新浏览器都不会中断任务，重新打开页面时历史输出自动回放。
+- **多 Agent 统一侧栏**：按 **Claude Code**、**Codex**、**Antigravity**、**Shell** 分文件夹管理；清晰区分「进行中」「其他终端运行中」「可恢复（含折叠记录与只读扫描的 CLI 历史会话）」，点一下即可恢复（`claude --resume` / `codex resume` / `agy --conversation`）。
+- **一键折叠与干净回收进程树**：折叠会话会将其收进「可恢复」置顶，同时干净终止整棵进程树（包含脱离会话的子 Agent 与 tmux 窗格）。
+- **粘贴截图 & 拖拽上传**：支持直接粘贴截图（`Cmd/Ctrl+V`）、把文件拖进终端或点击「上传文件」。文件保存到 `uploads/<日期>/`，路径自动填入当前输入框（Claude Code / Codex 会自动将图片转为 `[Image #1]` 附件）。
+- **终端文件路径可点击**：终端输出中的文件路径（`.pdf`、`.png`、`.md`、`.html` 等）可直接点击并在新标签页安全打开，隐藏目录（`.ssh`、`.secrets` 等）严格禁止访问。
+- **内置文件浏览器（`Alt+O`）**：直接浏览开发机工作目录、按名称/时间排序、递归搜索子目录、页内预览文本/代码/图片/PDF，支持下载、复制路径、一键插入当前终端，或直接跳转到编译 PDF / Overleaf 编辑。
+- **流式 PDF 编译器（`Alt+P`）**：自动扫描当前目录下的 `.tex`（优先识别 `main.tex` / 含 `\documentclass` 的主文件）、`.md` 和 `.html` 源文件，支持 **Tectonic** / `latexmk` / `xelatex` / `pdflatex` 与无头 **Chromium** 编译；左侧实时流式输出编译日志（报错可一键粘贴给当前 Agent 修复），右侧即时预览最新 PDF。
+- **本地版 Overleaf LaTeX IDE（`/overleaf.html`）**：无需 Docker / MongoDB，直接读写本地磁盘的完整三栏 LaTeX IDE：
+  - 左侧项目文件树 + 章节大纲 + 上传 / 新建 / 重命名 / 删除
+  - 中间 CodeMirror 5 编辑器，支持语法高亮、`\cite{}` / `\ref{}` 自动补全、保存即编译、错误行内联标注，以及外部改动自动同步与冲突保护（与终端里的 AI Agent 同时改论文也不会互相覆盖）
+  - 右侧 PDF.js 连续多页预览 + **SyncTeX 双向跳转**（「源码 → PDF」高亮定位，双击 PDF 任意段落反向跳回对应 `.tex` 源码行）
+- **实时资源与 GPFS 持久盘监控**：展示 Pod cgroup CPU / 内存占用、走势图、按类别汇总与 Top 进程（点击可直达对应会话）；同时监控 **GPFS / 集群共享存储**（VFS 吞吐与 IOPS、PSI I/O 压力、D 状态内核阻塞通道、元数据与 4 KiB 写+fsync 延迟探针、容量/Inode 使用率与过载告警）。
+- **可选 Persona 集成**：当宿主机安装 Persona 时，支持内置 HTTP + WebSocket 反向代理（`/persona-app/`）直连 Persona 官方网页端及本机节点/herdr 诊断面板。
+- **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端静态依赖全部本地打包（`xterm.js 6`、`CodeMirror 5`、`PDF.js 4`），完全支持离线与反向代理子路径（如 `code-server` 的 `/proxy/7788/`）。
+
+---
+
+## 快速开始
+
+### 1. 安装依赖
+
+需要 **Python 3.10+**（推荐 Linux，进程与资源监控依赖 `pty` 和 `/proc`）。
+
+```bash
+git clone https://github.com/Aloyshaaaa/webcli.git
+cd webcli
+pip install -r requirements.txt
+```
+
+### 2. 可选配置
+
+如需自定义工作区根目录、CLI 启动脚本（wrapper）或监听端口，复制 `.env.example` 为 `.env` 并按需修改：
+
+```bash
+cp .env.example .env
+```
+
+### 3. 启动服务
+
+```bash
+./webcli.sh start    # 后台启动，默认监听 127.0.0.1:7788
+./webcli.sh status   # 查看运行状态
+./webcli.sh restart  # 重启服务
+./webcli.sh stop     # 停止服务
+```
+
+也可以直接前台运行：
+
+```bash
+python3 -I server.py --host 127.0.0.1 --port 7788
+```
+
+然后在浏览器中打开 **http://127.0.0.1:7788/**（或通过 code-server 的 `http://<dev-box>/proxy/7788/` 访问）。
+
+---
+
+## 通过 SSH 隧道远程访问（macOS / Linux）
+
+`webcli` 出于安全考虑默认仅监听 `127.0.0.1`。在本地电脑上可以直接使用仓库自带的 `mac-webcli.sh` 建立 SSH 隧道并自动打开浏览器：
+
+```bash
+WEBCLI_SSH_HOST="user@your-dev-box" \
+WEBCLI_SSH_PORT=22 \
+WEBCLI_REMOTE_DIR="~/webcli" \
+./mac-webcli.sh
+```
+
+脚本会自动建立本地端口转发（`-L 7788:127.0.0.1:7788`）、按需启动远端服务并打开 `http://localhost:7788/`，终端保持开启即可，`Ctrl+C` 断开。
+
+---
+
+## 环境变量配置
+
+所有配置均为可选，可写入项目根目录的 `.env`（`webcli.sh` 启动时会自动加载）：
+
+| 变量名 | 默认值 | 说明 |
+|---|---|---|
+| `WEBCLI_HOST` | `127.0.0.1` | 监听地址 |
+| `WEBCLI_PORT` | `7788` | 监听端口 |
+| `WEBCLI_ROOT` | `$HOME` | 允许会话、文件浏览器与本地 Overleaf 访问的工作区根目录 |
+| `WEBCLI_HOME` | `$HOME` | CLI 历史会话目录所在主目录（`~/.claude`、`~/.codex`、`~/.gemini`） |
+| `WEBCLI_CLAUDE_CMD` | `claude` | Claude Code 启动命令（可指向自定义封装脚本） |
+| `WEBCLI_CODEX_CMD` | `codex` | Codex 启动命令 |
+| `WEBCLI_AGY_CMD` | `agy` | Antigravity CLI 启动命令 |
+| `WEBCLI_SHELL_CMD` | `bash -l` | 普通 Shell 启动命令 |
+| `WEBCLI_GPFS_MOUNT` | `WEBCLI_ROOT` | 存储 / GPFS 监控目标挂载路径 |
+| `WEBCLI_PROBE_DIR` | `$TMPDIR` | 4 KiB 写+fsync 轻量延迟探针使用的临时目录 |
+| `WEBCLI_TECTONIC_BIN` | 自动探测 | 自定义 `tectonic` 可执行文件路径 |
+| `WEBCLI_CHROME_BIN` | 自动探测 | 自定义 Chromium / Chrome 路径（用于 MD / HTML 转 PDF） |
+| `WEBCLI_STATE` | `./state.json` | 服务端持久化状态文件路径 |
+| `WEBCLI_UPLOAD_DIR` | `./uploads` | 上传文件与粘贴截图保存目录 |
+
+---
+
+## 快捷键
+
+| 快捷键 | 功能 |
+|---|---|
+| `Alt + N` | 新建会话 |
+| `Alt + O` | 打开文件浏览器 |
+| `Alt + P` | 打开 PDF 编译器 |
+| `Alt + 1–9` | 切换当前会话 |
+| `Alt + B` | 显示/隐藏侧栏 |
+| `Ctrl + Shift + C` | 复制选中文本 |
+| `Ctrl +` / `Ctrl -` | 调整终端字号 |
+| `Ctrl + Enter` | 重新编译 PDF（编译器 / Overleaf） |
+| `Ctrl/Cmd + S` | 保存并自动编译（Overleaf） |
+
+> **提示**：如果机器缺少 GPU 加速导致终端卡顿，可在地址末尾加上 `?nogl` 关闭 WebGL 渲染。
+
+---
+
+## 安全说明
+
+- **仅监听本地回环**：服务本身不内置登录鉴权，严格绑定 `127.0.0.1`，访问控制依托 SSH 隧道或带鉴权的反向代理。
+- **严格工作区边界**：所有会话工作目录、文件预览、上传和 Overleaf 读写在 `os.path.realpath` 解析后均限制在 `WEBCLI_ROOT` 范围内，阻断目录穿越与符号链接逃逸。
+- **隐藏文件隔离**：隐藏文件与点号目录（如 `.ssh`、`.secrets`、`.claude`）不会通过 `/api/file` 或 `tools.py` 暴露。
+- **沙箱化文件预览**：`/api/file` 响应强制附带 `Content-Security-Policy: sandbox` 与 `X-Content-Type-Options: nosniff`。
+- **历史会话只读**：读取各 CLI 历史记录时仅使用只读方式（SQLite `?mode=ro`），绝不写入或修改原 CLI 数据库。
+
+---
+
+## 运行测试
+
+运行后端与工具单元测试（无需浏览器）：
+
+```bash
+python3 -I -m unittest discover -s tests -v
+```
+
+运行独立的折叠回收进程树测试：
+
+```bash
+python3 -I tests/test_fold_kill.py
+```
+
+Playwright 端到端测试（`tests/e2e.py`、`tests/e2e_tools.py`、`tests/e2e_overleaf.py`、`tests/e2e_gpfs.py`）会在 `7799` 端口和临时 state 文件下独立拉起服务，不会影响正在运行的 `:7788` 实例。
+
+---
+
+## 开源协议（License）
+
+本项目采用 **[MIT + No Capture License (MITNC-1.1)](LICENSE)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.1`，源自 [`the-shop/mitnc`](https://github.com/the-shop/mitnc) 反捕获 / 反 Anthropic 协议）：
+
+- **对绝大多数用户与团队完全自由**：个人开发者、学术研究者、初创公司及所有非排除主体均享有完整 MIT 级别的使用、复制、修改、合并、发布、分发、再许可与商业化权利。
+- **反捕获 / 反 Anthropic 排除条款**：针对利用公开作品训练基础大模型、却对公众施加不对称研究限制（如封禁预训练/架构/分词器等科研用途）或对前沿能力实行 VIP 门控的 AI 实验室及其控制集团，本协议明确保留包括文本与数据挖掘（EU Directive 2019/790 Art. 4(3)）在内的全部权利（详见 [LICENSE](LICENSE) 第 2 条）。
+- **不影响独立开发者的正常工具使用**：非排除主体仍可在自身合法用途中通过第三方 AI 服务处理本作品，但该服务不得将其留存用于训练、蒸馏、评测或基准测试（第 2(d) 条）。
+
+本地打包的前端第三方库保留其各自原始协议（详见 [static/vendor/VERSIONS.txt](static/vendor/VERSIONS.txt)）：
+- [xterm.js](https://xtermjs.org/)（MIT）
+- [CodeMirror 5](https://codemirror.net/5/)（MIT）
+- [PDF.js](https://mozilla.github.io/pdf.js/)（Apache-2.0）

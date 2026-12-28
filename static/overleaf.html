@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Overleaf Local · webcli</title>
+  <meta name="theme-color" content="#14161a">
+  <link rel="icon" type="image/svg+xml" href="overleaf-icon.svg">
+  <link rel="stylesheet" href="vendor/codemirror/codemirror.css">
+  <link rel="stylesheet" href="vendor/codemirror/dialog.css">
+  <link rel="stylesheet" href="vendor/codemirror/foldgutter.css">
+  <link rel="stylesheet" href="vendor/codemirror/show-hint.css">
+  <link rel="stylesheet" href="overleaf.css?v=2">
+</head>
+<body>
+  <div class="ol-app" id="olApp">
+    <header class="ol-bar">
+      <div class="ol-bar-left">
+        <a class="ol-back" href="./" title="返回 webcli 终端">← 终端</a>
+        <button class="icon-btn" id="toggleSideBtn" type="button" title="切换左侧栏 (Alt+B)" aria-label="切换左侧栏">☰</button>
+        <button class="ol-project-btn" id="projectBtn" type="button" title="切换或打开 LaTeX 项目">
+          <img class="ol-leaf-icon" src="overleaf-icon.svg" alt="" width="18" height="18" aria-hidden="true">
+          <span id="projectName">加载项目中…</span>
+          <span class="ol-caret" aria-hidden="true">▾</span>
+        </button>
+        <label class="ol-main-pick" title="编译入口主文件（编辑其他 .tex 时仍以此文件编译）">
+          <span>主文件</span>
+          <select id="mainSelect" aria-label="主文件"></select>
+        </label>
+        <span class="ol-save-state" id="saveState"></span>
+      </div>
+
+      <div class="ol-bar-right">
+        <button class="btn ghost small-btn" id="syncForwardBtn" type="button" title="源码 → PDF 正向 SyncTeX 定位 (Ctrl+Shift+J)">源码 → PDF</button>
+        <label class="ol-chk" title="按 Cmd+S / Ctrl+S 保存后自动触发重新编译">
+          <input type="checkbox" id="autoCompileChk" checked>
+          <span>保存即编译</span>
+        </label>
+        <div class="ol-compile-group">
+          <button class="btn ol-primary" id="compileBtn" type="button" title="重新编译 PDF (Ctrl+Enter)">重新编译</button>
+          <button class="btn danger" id="cancelCompileBtn" type="button" hidden>取消</button>
+        </div>
+        <button class="btn ghost small-btn ol-logs-btn" id="logsBtn" type="button" title="查看编译错误、警告与完整日志">
+          日志
+          <span class="ol-badge err" id="errBadge" hidden>0</span>
+          <span class="ol-badge warn" id="warnBadge" hidden>0</span>
+        </button>
+        <button class="icon-btn" id="settingsBtn" type="button" title="编译与编辑器设置" aria-label="设置">⚙</button>
+        <button class="icon-btn" id="downloadPdfBtn" type="button" title="下载 PDF" aria-label="下载 PDF" disabled>↓</button>
+        <button class="icon-btn" id="openPdfTabBtn" type="button" title="在新标签页打开 PDF" aria-label="新标签页打开 PDF" disabled>↗</button>
+        <button class="icon-btn" id="themeBtn" type="button" title="切换明暗主题" aria-label="切换主题">◐</button>
+      </div>
+    </header>
+
+    <div class="ol-workspace" id="olWorkspace">
+      <!-- Left Sidebar: File Tree + Outline -->
+      <aside class="ol-side" id="olSide" aria-label="项目文件与大纲">
+        <div class="ol-side-section ol-files-sec">
+          <header class="ol-pane-head">
+            <h2>文件</h2>
+            <div class="ol-head-actions">
+              <button class="icon-btn" id="newFileBtn" type="button" title="新建文件">+文</button>
+              <button class="icon-btn" id="newDirBtn" type="button" title="新建目录">+夹</button>
+              <button class="icon-btn" id="uploadBtn" type="button" title="上传文件或图片到项目">↑</button>
+              <input type="file" id="uploadInput" multiple hidden>
+              <button class="icon-btn" id="refreshTreeBtn" type="button" title="刷新项目文件树">↻</button>
+            </div>
+          </header>
+          <div class="ol-tree-filter">
+            <input type="search" id="treeFilter" placeholder="过滤项目文件…" autocomplete="off" spellcheck="false" aria-label="过滤项目文件">
+          </div>
+          <div class="ol-tree" id="fileTree" role="tree" aria-label="项目文件树"></div>
+        </div>
+
+        <div class="ol-side-section ol-outline-sec">
+          <header class="ol-pane-head">
+            <h2>大纲</h2>
+            <span class="ol-muted" id="outlineCount"></span>
+          </header>
+          <div class="ol-outline" id="outlineList"></div>
+        </div>
+      </aside>
+
+      <div class="ol-resizer" id="resizerLeft" role="separator" aria-orientation="vertical" title="拖动调整侧栏宽度"></div>
+
+      <!-- Center Pane: Tabs + Editor + Asset Preview + Logs Drawer -->
+      <section class="ol-center" id="olCenter" aria-label="代码编辑器">
+        <div class="ol-tabs" id="tabBar" role="tablist" aria-label="已打开的文件"></div>
+
+        <div class="ol-conflict" id="conflictBanner" hidden>
+          <span id="conflictText">此文件在磁盘上已被外部修改（例如终端中的 Agent）。</span>
+          <div class="ol-conflict-actions">
+            <button class="btn small-btn" id="conflictReloadBtn" type="button">加载磁盘版本</button>
+            <button class="btn danger small-btn" id="conflictOverwriteBtn" type="button">用我的内容覆盖</button>
+          </div>
+        </div>
+
+        <div class="ol-editor-bar" id="editorBar">
+          <button class="btn ghost small-btn" id="saveBtn" type="button" title="保存当前文件 (Ctrl+S / Cmd+S)">保存</button>
+          <button class="btn ghost small-btn" id="findBtn" type="button" title="查找与替换 (Ctrl+F / Cmd+F)">查找</button>
+          <span class="ol-vsep"></span>
+          <button class="btn ghost small-btn" data-snippet="bold" type="button" title="粗体 \textbf{}"><b>B</b></button>
+          <button class="btn ghost small-btn" data-snippet="italic" type="button" title="斜体 \textit{}"><i>I</i></button>
+          <button class="btn ghost small-btn" data-snippet="cite" type="button" title="插入引用 \cite{}">引用</button>
+          <button class="btn ghost small-btn" data-snippet="ref" type="button" title="插入交叉引用 \ref{}">标签</button>
+          <button class="btn ghost small-btn" data-snippet="eq" type="button" title="插入公式环境">公式</button>
+          <button class="btn ghost small-btn" data-snippet="fig" type="button" title="插入图片环境">图片</button>
+          <span class="spacer"></span>
+          <span class="ol-cursor-info" id="cursorInfo">行 1, 列 1</span>
+        </div>
+
+        <div class="ol-editor-stage">
+          <div class="ol-editor-empty" id="editorEmpty">从左侧选择一个 `.tex` / `.bib` / `.md` 文件开始编辑。</div>
+          <div class="ol-editor-host" id="editorHost" hidden></div>
+          <div class="ol-asset-view" id="assetView" hidden>
+            <div class="ol-asset-head">
+              <strong id="assetName"></strong>
+              <span class="ol-muted" id="assetMeta"></span>
+              <span class="spacer"></span>
+              <button class="btn small-btn" id="assetCopyTexBtn" type="button" hidden>复制 \includegraphics</button>
+              <button class="btn ghost small-btn" id="assetOpenTabBtn" type="button">新标签页打开</button>
+            </div>
+            <div class="ol-asset-body" id="assetBody"></div>
+          </div>
+        </div>
+
+        <!-- Collapsible Logs & Diagnostics Drawer -->
+        <div class="ol-logs-drawer" id="logsDrawer" hidden>
+          <header class="ol-logs-head">
+            <div class="ol-logs-tabs">
+              <button class="ol-log-tab active" data-tab="diag" type="button">问题列表 <span id="diagCount"></span></button>
+              <button class="ol-log-tab" data-tab="raw" type="button">原始日志</button>
+            </div>
+            <span class="ol-muted" id="compileSummary"></span>
+            <span class="spacer"></span>
+            <button class="btn ghost small-btn" id="copyLogBtn" type="button">复制日志</button>
+            <button class="icon-btn" id="closeLogsBtn" type="button" aria-label="收起日志">×</button>
+          </header>
+          <div class="ol-logs-body">
+            <div class="ol-diag-list" id="diagList"></div>
+            <pre class="ol-raw-log" id="rawLog" hidden></pre>
+          </div>
+        </div>
+      </section>
+
+      <div class="ol-resizer" id="resizerRight" role="separator" aria-orientation="vertical" title="拖动调整 PDF 预览宽度"></div>
+
+      <!-- Right Pane: PDF.js Multi-Page Viewer + Bidirectional SyncTeX -->
+      <section class="ol-pdf-pane" id="olPdfPane" aria-label="PDF 实时预览">
+        <header class="ol-pdf-bar">
+          <div class="ol-pdf-nav">
+            <button class="icon-btn" id="pdfPrevBtn" type="button" title="上一页" disabled>‹</button>
+            <input type="number" id="pdfPageInput" min="1" value="1" aria-label="当前页码">
+            <span class="ol-muted">/ <span id="pdfPageTotal">0</span></span>
+            <button class="icon-btn" id="pdfNextBtn" type="button" title="下一页" disabled>›</button>
+          </div>
+          <div class="ol-pdf-zoom">
+            <button class="icon-btn" id="zoomOutBtn" type="button" title="缩小">−</button>
+            <span class="ol-zoom-val" id="zoomVal">适应宽</span>
+            <button class="icon-btn" id="zoomInBtn" type="button" title="放大">+</button>
+            <button class="btn ghost small-btn" id="zoomFitBtn" type="button" title="适应窗口宽度">适应宽</button>
+          </div>
+          <span class="spacer"></span>
+          <span class="ol-synctex-pill" id="synctexPill" data-ready="false" title="编译带 SyncTeX 后，双击 PDF 任意位置可直接跳到对应 .tex 源码行">SyncTeX</span>
+        </header>
+        <div class="ol-pdf-scroll" id="pdfScroll">
+          <div class="ol-pdf-empty" id="pdfEmpty">
+            <p>点击右上角「重新编译」生成 PDF 预览。</p>
+            <p class="ol-muted">双击 PDF 任意段落可反向跳回对应源码行（SyncTeX）。</p>
+          </div>
+          <div class="ol-pdf-pages" id="pdfPages"></div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- Project Switcher Dialog -->
+  <dialog class="dlg" id="projectDlg" aria-labelledby="projectDlgTitle">
+    <div class="dlg-box">
+      <header class="dlg-head">
+        <h2 id="projectDlgTitle">切换或打开 LaTeX 项目</h2>
+        <button class="icon-btn" id="projectDlgClose" type="button" aria-label="关闭">×</button>
+      </header>
+      <form class="dlg-jump" id="projectPathForm">
+        <input type="text" id="projectPathInput" list="projectDirList" placeholder="输入任意项目目录路径（如 ~/projects/paper）" autocomplete="off" spellcheck="false" required>
+        <datalist id="projectDirList"></datalist>
+        <button class="btn ol-primary" type="submit">打开目录</button>
+      </form>
+      <p class="ol-muted dlg-sub">自动发现的 LaTeX 项目（按最近修改排序，直接读写本地磁盘文件）：</p>
+      <div class="ol-project-list" id="projectList">扫描中…</div>
+    </div>
+  </dialog>
+
+  <!-- Settings Dialog -->
+  <dialog class="dlg" id="settingsDlg" aria-labelledby="settingsDlgTitle">
+    <form class="dlg-box" id="settingsForm" method="dialog">
+      <header class="dlg-head">
+        <h2 id="settingsDlgTitle">Overleaf 设置</h2>
+        <button class="icon-btn" id="settingsDlgClose" type="button" aria-label="关闭">×</button>
+      </header>
+      <label class="ol-field">
+        <span>编译引擎</span>
+        <select id="setEngine">
+          <option value="auto">自动（优先 Tectonic）</option>
+        </select>
+      </label>
+      <label class="ol-field">
+        <span>PDF 输出目录 <em>留空则输出到主文件同目录</em></span>
+        <input type="text" id="setOutDir" placeholder="例如 build（留空默认同目录）" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="ol-checks">
+        <label class="ol-chk"><input type="checkbox" id="setOffline"> Tectonic 仅使用本地缓存 (-C)</label>
+        <label class="ol-chk"><input type="checkbox" id="setKeepLogs"> 保留中间文件 (.aux / .log)</label>
+        <label class="ol-chk"><input type="checkbox" id="setWrap" checked> 编辑器自动换行</label>
+      </div>
+      <label class="ol-field">
+        <span>编辑器字号 (px)</span>
+        <input type="number" id="setFontSize" min="11" max="22" value="13">
+      </label>
+      <div class="dlg-actions">
+        <button class="btn ol-primary" type="submit">保存设置</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- Local vendored CodeMirror 5 -->
+  <script src="vendor/codemirror/codemirror.js"></script>
+  <script src="vendor/codemirror/stex.js"></script>
+  <script src="vendor/codemirror/markdown.js"></script>
+  <script src="vendor/codemirror/xml.js"></script>
+  <script src="vendor/codemirror/javascript.js"></script>
+  <script src="vendor/codemirror/python.js"></script>
+  <script src="vendor/codemirror/css.js"></script>
+  <script src="vendor/codemirror/shell.js"></script>
+  <script src="vendor/codemirror/yaml.js"></script>
+  <script src="vendor/codemirror/matchbrackets.js"></script>
+  <script src="vendor/codemirror/closebrackets.js"></script>
+  <script src="vendor/codemirror/active-line.js"></script>
+  <script src="vendor/codemirror/dialog.js"></script>
+  <script src="vendor/codemirror/searchcursor.js"></script>
+  <script src="vendor/codemirror/search.js"></script>
+  <script src="vendor/codemirror/jump-to-line.js"></script>
+  <script src="vendor/codemirror/foldcode.js"></script>
+  <script src="vendor/codemirror/foldgutter.js"></script>
+  <script src="vendor/codemirror/brace-fold.js"></script>
+  <script src="vendor/codemirror/comment.js"></script>
+  <script src="vendor/codemirror/show-hint.js"></script>
+
+  <script type="module" src="overleaf.js?v=2"></script>
+</body>
+</html>

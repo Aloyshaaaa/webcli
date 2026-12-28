@@ -1,0 +1,9 @@
+# per-machine runtime state and local overrides — never commit
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.local
+logs/
+state.json
+uploads/
