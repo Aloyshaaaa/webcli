@@ -28,6 +28,25 @@
 
 ---
 
+## Screenshots
+
+### Multi-Agent Terminal Workspace
+<p align="center">
+  <img src="assets/screenshot-terminal.png" alt="webcli Multi-Agent Terminal Workspace" width="100%">
+</p>
+
+### Built-in Local Overleaf IDE (CodeMirror 5 + PDF.js + Bidirectional SyncTeX)
+<p align="center">
+  <img src="assets/screenshot-overleaf.png" alt="webcli Local Overleaf LaTeX IDE with SyncTeX" width="100%">
+</p>
+
+### Built-in File Browser & Live Resource / GPFS Monitor
+| File Browser (`Alt+O`) | Resource & GPFS Storage Monitor |
+| :---: | :---: |
+| <img src="assets/screenshot-files.png" alt="Built-in File Browser" width="100%"> | <img src="assets/screenshot-monitor.png" alt="Live Pod & GPFS Resource Monitor" width="100%"> |
+
+---
+
 ## Features
 
 ### Multi-Agent Terminal Hub

@@ -28,6 +28,25 @@
 
 ---
 
+## 界面预览
+
+### 多 Agent 持久终端工作台
+<p align="center">
+  <img src="assets/screenshot-terminal.png" alt="webcli 多 Agent 持久终端工作台" width="100%">
+</p>
+
+### 内置本地 Overleaf LaTeX IDE（CodeMirror 5 + PDF.js + 双向 SyncTeX）
+<p align="center">
+  <img src="assets/screenshot-overleaf.png" alt="webcli 本地 Overleaf LaTeX IDE 与双向 SyncTeX" width="100%">
+</p>
+
+### 内置文件浏览器 & 实时资源 / GPFS 监控
+| 文件浏览器（`Alt+O`） | Pod 资源 & GPFS 持久盘监控 |
+| :---: | :---: |
+| <img src="assets/screenshot-files.png" alt="内置文件浏览器" width="100%"> | <img src="assets/screenshot-monitor.png" alt="实时 Pod 与 GPFS 资源监控" width="100%"> |
+
+---
+
 ## 核心特性
 
 ### 多 Agent 持久终端
