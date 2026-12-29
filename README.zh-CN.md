@@ -25,6 +25,7 @@
 | **文件与 PDF 编译** | 截图粘贴上传、终端路径直达、内置文件浏览器、LaTeX / Markdown / HTML 流式编译 PDF |
 | **本地 Overleaf** | 三栏 LaTeX IDE + PDF.js 连续预览 + **双向 SyncTeX**，直读本地文件（无需 Docker / MongoDB） |
 | **远程浏览器（noVNC）** | 直连本地 VNC socket 或回环端口，支持内嵌/新标签页、URL 直达、中文发送与按需启停 |
+| **Persona 代理与失联诊断** | 内置 `/persona-app/` 反向代理、四层失联根因与时间线分析，以及带确认的 Hub Pod 重启 / Link 重连 |
 | **资源与 GPFS 监控** | 实时 Pod CPU/内存、会话进程归因，以及 GPFS 吞吐、延迟探针与 D 状态过载告警 |
 
 ---
@@ -70,9 +71,13 @@
 - **内嵌与独立标签页**：支持 `Alt+W` 在工作台内与终端秒切不断线，也可打开独立的 `/browser.html` 标签页。
 - **实用增强**：支持输入网址直达、发送中文/长文本、查看远端剪贴板、切换等比缩放与自适应分辨率、重启浏览器及按需停止释放内存。
 
+### Persona 代理与失联诊断
+- **内置反向代理（`/persona-app/`）**：在 `webcli` 内直接代理 Persona Hub 的 HTTP 与 WebSocket 流量（兼容 `/proxy/<port>/` 子路径）。
+- **四层自动失联诊断**：联合检查本机 `persona-node` / `persona-link` 进程、`link.status.json` 与断连日志、Hub DNS / TCP / HTTP 健康与共享日志（`.instance.lock`、`boot.log`、`hub.log`、`postgres.log`），以及可选的集群 Pod/事件适配器，自动归类 `FailedMount`、配额 `Pending`、`CrashLoopBackOff`、启动中或本机断连等根因；同时展示在失联 fallback 卡片与「节点诊断」弹窗中，支持时间线、脱敏日志摘录与一键复制诊断报告。
+- **安全恢复与本机节点控制**：支持带二次确认的「重启 Hub Pod」（自动轮询恢复并重载页面）与「重新配对 Link」，保留本地 `herdr` Agent 管理（`doctor` 体检、只读脱敏终端输出、聚焦、重命名、发 Prompt、关闭）及零重启 `tools.py` 回退路径。
+
 ### 监控与零构建架构
 - **Pod / GPFS 监控**：实时 cgroup CPU/内存走势与进程归因，以及 GPFS 吞吐/IOPS、4 KiB 写+fsync 延迟探针与内核 D 状态阻塞告警。
-- **可选 Persona 代理与失联诊断**：宿主机装有 Persona 时，内置 `/persona-app/`（HTTP + WS）反向代理、节点/herdr 诊断面板、分层失联原因与时间线分析（本机进程 / Link / Hub 连通 / 可选集群与共享日志），以及带二次确认的恢复动作。
 - **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端本地打包 `xterm.js 6` / `CodeMirror 5` / `PDF.js 4` / `noVNC 1.7`，离线及 `/proxy/<port>/` 子路径开箱即用。
 
 ---
@@ -155,6 +160,12 @@ WEBCLI_REMOTE_DIR="~/webcli" \
 | `WEBCLI_BROWSER_CMD` | 未设置 | 可选控制脚本（支持 `status \| start \| stop \| restart \| browser-restart`） |
 | `WEBCLI_BROWSER_OPEN_CMD` | 未设置 | 可选打开 URL 命令（网址作为最后一个参数传入） |
 | `WEBCLI_BROWSER_TYPE_CMD` | 未设置 | 可选文本粘贴/输入命令（文本作为最后一个参数传入） |
+| `WEBCLI_PERSONA_HOME` | `WEBCLI_HOME` | 存放 `.persona/` 状态与日志的主目录 |
+| `WEBCLI_PERSONA_HUB_URL` | 自动探测 | 显式指定的 Persona Hub HTTP 地址（用于代理与健康检查） |
+| `WEBCLI_PERSONA_HUB_DIR` | 未设置 | 可选的共享 Hub 目录（含 `.instance.lock` 与 `logs/`） |
+| `WEBCLI_PERSONA_PG_DIR` | 未设置 | 可选的 PostgreSQL 数据目录（含 `postgres.log`） |
+| `WEBCLI_PERSONA_HUB_CMD` | 未设置 | 可选的集群适配脚本（支持 `status` 与 `restart-pod [--pod NAME]`） |
+| `WEBCLI_PERSONA_RECONNECT_CMD` | 自动探测 | 可选的 Link 重连脚本（默认 `<persona_home>/bin/persona-node-reconnect`） |
 
 ---
 

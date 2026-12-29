@@ -25,6 +25,7 @@
 | **Files & PDF Compiler** | Clipboard screenshot upload, clickable terminal paths, file browser, and streaming LaTeX / MD / HTML → PDF |
 | **Local Overleaf IDE** | Three-pane LaTeX editor + live PDF.js viewer + bidirectional **SyncTeX** (no Docker or MongoDB) |
 | **Remote Browser (noVNC)** | Built-in or standalone remote desktop/Chromium view over local VNC socket with URL open, text paste & on-demand start/stop |
+| **Persona Diagnostics & Recovery** | Embedded `/persona-app/` proxy, 4-layer outage/disconnection root-cause analysis, timeline & gated Hub Pod restart / Link reconnect |
 | **Resource & GPFS Monitor** | Live cgroup CPU/RAM, per-session process attribution, and GPFS IOPS, latency & D-state overload alerts |
 
 ---
@@ -70,9 +71,13 @@
 - **Embedded or standalone tab** — Switch smoothly between terminals and the remote browser (`Alt+W`), or pop it out to `/browser.html`.
 - **Practical controls** — Open URLs directly, send CJK/long text, inspect remote clipboard, toggle viewport scaling vs. dynamic resize, restart Chromium, or stop the desktop to free memory.
 
+### Persona Proxy & Outage Diagnostics
+- **Embedded reverse proxy (`/persona-app/`)** — Proxies HTTP and WebSocket traffic to your Persona Hub directly inside `webcli` (works seamlessly behind `/proxy/<port>/`).
+- **Automatic 4-layer outage diagnostics** — Checks local `persona-node` / `persona-link` processes, `link.status.json` & disconnect logs, Hub DNS / TCP / HTTP health & shared logs (`.instance.lock`, `boot.log`, `hub.log`, `postgres.log`), and optional cluster Pod/event hooks to classify `FailedMount`, quota `Pending`, `CrashLoopBackOff`, startup delays, or local disconnects — surfaced both on the offline fallback card and in the *Node Diagnostics* modal with timeline, redacted log excerpts, and one-click report copy.
+- **Gated recovery & local node controls** — Offers inline-confirmed *Restart Hub Pod* (with automatic recovery polling and iframe reload) and *Reconnect Link*, alongside local `herdr` agent management (`doctor`, read-only redacted terminal output, focus, rename, prompt, close) and a zero-restart `tools.py` fallback.
+
 ### Monitoring & Zero-Build Architecture
 - **Pod & GPFS telemetry** — Live cgroup CPU/RAM sparklines, process-to-session links, plus GPFS throughput/IOPS, 4 KiB write+fsync latency probes, and D-state wait alerts.
-- **Optional Persona proxy & outage diagnostics** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`), local node/herdr diagnostics, disconnection root-cause & timeline analysis (local process, link, Hub reachability, and optional cluster/log hooks), and gated recovery actions when Persona is installed.
 - **Zero frontend build** — Pure Python (`tornado` + stdlib) backend + vendored `xterm.js 6`, `CodeMirror 5`, `PDF.js 4`, and `noVNC 1.7`; works offline and behind `/proxy/<port>/`.
 
 ---
@@ -155,6 +160,12 @@ All settings are optional and can be placed in a local `.env` file (automaticall
 | `WEBCLI_BROWSER_CMD` | unset | Optional control script supporting `status \| start \| stop \| restart \| browser-restart` |
 | `WEBCLI_BROWSER_OPEN_CMD` | unset | Optional command that opens a URL passed as its final argument |
 | `WEBCLI_BROWSER_TYPE_CMD` | unset | Optional command that pastes/types text passed as its final argument |
+| `WEBCLI_PERSONA_HOME` | `WEBCLI_HOME` | Home directory containing `.persona/` state and logs |
+| `WEBCLI_PERSONA_HUB_URL` | auto-detect | Explicit Persona Hub HTTP base URL for proxy and health probes |
+| `WEBCLI_PERSONA_HUB_DIR` | unset | Optional shared Hub directory with `.instance.lock` and `logs/` |
+| `WEBCLI_PERSONA_PG_DIR` | unset | Optional PostgreSQL data directory containing `postgres.log` |
+| `WEBCLI_PERSONA_HUB_CMD` | unset | Optional adapter CLI supporting `status` and `restart-pod [--pod NAME]` |
+| `WEBCLI_PERSONA_RECONNECT_CMD` | auto-detect | Optional Link reconnect CLI (defaults to `<persona_home>/bin/persona-node-reconnect`) |
 
 ---
 
