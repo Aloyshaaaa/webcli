@@ -72,7 +72,7 @@
 
 ### 监控与零构建架构
 - **Pod / GPFS 监控**：实时 cgroup CPU/内存走势与进程归因，以及 GPFS 吞吐/IOPS、4 KiB 写+fsync 延迟探针与内核 D 状态阻塞告警。
-- **可选 Persona 代理**：宿主机装有 Persona 时，内置 `/persona-app/`（HTTP + WS）反向代理与节点/herdr 诊断面板。
+- **可选 Persona 代理与失联诊断**：宿主机装有 Persona 时，内置 `/persona-app/`（HTTP + WS）反向代理、节点/herdr 诊断面板、分层失联原因与时间线分析（本机进程 / Link / Hub 连通 / 可选集群与共享日志），以及带二次确认的恢复动作。
 - **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端本地打包 `xterm.js 6` / `CodeMirror 5` / `PDF.js 4` / `noVNC 1.7`，离线及 `/proxy/<port>/` 子路径开箱即用。
 
 ---

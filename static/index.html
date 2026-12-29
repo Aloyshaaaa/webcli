@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="vendor/xterm.css">
-  <link rel="stylesheet" href="style.css?v=10">
+  <link rel="stylesheet" href="style.css?v=11">
 </head>
 <body>
   <div class="app" id="app">
@@ -87,6 +87,22 @@
             <div class="persona-fallback-card">
               <h2 id="personaFallbackTitle">正在连接 Persona 官方网页端…</h2>
               <p id="personaFallbackDesc"></p>
+              <div class="persona-fallback-diag" id="personaFallbackDiag" hidden>
+                <div class="persona-layers" id="personaFallbackLayers"></div>
+                <p class="persona-verdict-hint" id="personaFallbackSuggestion"></p>
+                <p class="persona-feedback" id="personaFallbackProgress" role="status"></p>
+                <div class="persona-inline-confirm" id="personaFallbackConfirm" hidden>
+                  <p id="personaFallbackConfirmText"></p>
+                  <div class="persona-actions">
+                    <button class="btn ghost small-btn" id="personaFallbackConfirmCancel" type="button">取消</button>
+                    <button class="btn danger small-btn" id="personaFallbackConfirmOk" type="button">确认重启 Pod</button>
+                  </div>
+                </div>
+                <details class="persona-checks persona-outage-details" id="personaFallbackEventsWrap" hidden>
+                  <summary>失联时间线与事件详情</summary>
+                  <ul class="persona-timeline" id="personaFallbackEvents"></ul>
+                </details>
+              </div>
               <pre class="persona-fallback-cmd" id="personaFallbackCmd" hidden></pre>
               <form class="persona-url-form" id="personaUrlForm" hidden>
                 <input type="url" id="personaCustomUrl" placeholder="例如 http://localhost:18660/" autocomplete="off" spellcheck="false" aria-label="自定义 Persona 地址">
@@ -95,7 +111,10 @@
               </form>
               <div class="persona-fallback-actions">
                 <button class="btn primary" id="personaRetryBtn" type="button">重试连接</button>
+                <button class="btn danger" id="personaFallbackRestartBtn" type="button" hidden>重启 Hub Pod</button>
+                <button class="btn" id="personaFallbackReconnectBtn" type="button" hidden>重新配对 Link</button>
                 <button class="btn" id="personaFallbackDiagBtn" type="button">打开节点诊断</button>
+                <button class="btn ghost" id="personaFallbackCopyBtn" type="button" hidden>复制失联报告</button>
               </div>
             </div>
           </div>
@@ -297,6 +316,46 @@
             <ul id="personaCheckList"></ul>
           </details>
         </div>
+      </section>
+      <section class="tile persona-outage" id="personaOutage" aria-label="Persona Hub 与失联诊断">
+        <div class="persona-outage-head">
+          <div class="persona-outage-title">
+            <h3>Hub 与失联诊断</h3>
+            <span class="persona-health-state" id="personaVerdictBadge">读取中…</span>
+          </div>
+          <div class="persona-outage-actions">
+            <button class="btn danger small-btn" id="personaRestartHubBtn" type="button" hidden>重启 Hub Pod</button>
+            <button class="btn small-btn" id="personaReconnectBtn" type="button" hidden>重新配对 Link</button>
+            <button class="btn ghost small-btn" id="personaCopyDiagBtn" type="button" hidden>复制失联报告</button>
+          </div>
+        </div>
+        <p class="tile-sub persona-verdict-detail" id="personaVerdictDetail"></p>
+        <p class="persona-verdict-hint" id="personaVerdictHint" hidden></p>
+        <p class="persona-verdict-warn" id="personaVerdictWarnings" hidden></p>
+        <p class="persona-feedback" id="personaHubFeedback" role="status"></p>
+        <div class="persona-inline-confirm" id="personaHubConfirm" hidden>
+          <p id="personaHubConfirmText"></p>
+          <div class="persona-actions">
+            <button class="btn ghost small-btn" id="personaHubConfirmCancel" type="button">取消</button>
+            <button class="btn danger small-btn" id="personaHubConfirmOk" type="button">确认重启 Pod</button>
+          </div>
+        </div>
+        <div class="persona-layers" id="personaLayers"></div>
+        <details class="persona-checks persona-outage-details" id="personaOutageDetails" hidden>
+          <summary>失联时间线、集群事件与日志摘录</summary>
+          <div class="persona-outage-section" id="personaTimelineWrap" hidden>
+            <h4>关键时间线</h4>
+            <ul class="persona-timeline" id="personaTimelineList"></ul>
+          </div>
+          <div class="persona-outage-section" id="personaClusterEventsWrap" hidden>
+            <h4>集群事件</h4>
+            <ul class="persona-timeline" id="personaClusterEventList"></ul>
+          </div>
+          <div class="persona-outage-section" id="personaLogExcerptsWrap" hidden>
+            <h4>日志摘录</h4>
+            <pre class="persona-log-box" id="personaLogExcerpts" tabindex="0"></pre>
+          </div>
+        </details>
       </section>
       <p class="form-err persona-notice" id="personaError" role="alert"></p>
       <div class="persona-grid">
@@ -512,6 +571,6 @@
   <script src="vendor/addon-unicode11.js"></script>
   <script src="vendor/addon-clipboard.js"></script>
   <script src="vendor/addon-web-links.js"></script>
-  <script src="app.js?v=13"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

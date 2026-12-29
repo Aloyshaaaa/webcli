@@ -31,6 +31,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import browser_desktop  # noqa: E402
 import gpfs_monitor  # noqa: E402
+import persona_diag  # noqa: E402
 
 ROOT = os.path.realpath(os.environ.get("WEBCLI_ROOT") or os.path.expanduser("~"))
 HOME = os.path.realpath(os.environ.get("WEBCLI_HOME") or os.path.expanduser("~"))
@@ -1216,6 +1217,24 @@ def action_browser_type(req):
     return _browser_call(browser_desktop.browser_type, req.get("text", ""))
 
 
+def action_persona_diagnose(req):
+    try:
+        return persona_diag.diagnose()
+    except persona_diag.PersonaDiagError as exc:
+        raise ToolError(str(exc)) from None
+
+
+def action_persona_hub_action(req):
+    try:
+        return persona_diag.hub_action(
+            req.get("op"),
+            pod_name=req.get("pod"),
+            confirmed=bool(req.get("confirmed")),
+        )
+    except persona_diag.PersonaDiagError as exc:
+        raise ToolError(str(exc)) from None
+
+
 ACTIONS = {
     "transcript": action_transcript,
     "ls": action_ls,
@@ -1230,6 +1249,8 @@ ACTIONS = {
     "rename": action_rename,
     "delete": action_delete,
     "gpfs": action_gpfs,
+    "persona_diagnose": action_persona_diagnose,
+    "persona_hub_action": action_persona_hub_action,
     "browser_status": action_browser_status,
     "browser_start": action_browser_start,
     "browser_stop": action_browser_stop,

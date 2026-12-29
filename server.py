@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # started with p
 import browser_desktop  # noqa: E402
 import history  # noqa: E402
 import monitor  # noqa: E402
+import persona_diag  # noqa: E402
 
 ROOT = os.path.realpath(os.environ.get("WEBCLI_ROOT") or os.path.expanduser("~"))
 HOME = os.path.realpath(os.environ.get("WEBCLI_HOME") or os.path.expanduser("~"))
@@ -578,6 +579,7 @@ class MetaHandler(JsonHandler):
             "host": os.uname().nodename,
             "persona": True,
             "persona_version": 2,
+            "persona_diag": True,
             "persona_web": True,
             "persona_web_path": "persona-app/",
             "browser": browser_desktop.browser_meta(),
@@ -962,6 +964,53 @@ def persona_action(session, action, body):
     if not isinstance(data.get("result"), dict):
         raise PersonaError("herdr 返回结果不完整，请刷新确认状态")
     return {"ok": True}
+
+
+class PersonaDiagHandler(JsonHandler):
+    slots = asyncio.Semaphore(2)
+
+    def prepare(self):
+        if not ipaddress.ip_address(self.request.remote_ip).is_loopback:
+            raise tornado.web.HTTPError(403)
+
+    async def get(self):
+        try:
+            async with self.slots:
+                result = await asyncio.to_thread(
+                    persona_diag.diagnose,
+                    persona_home=PERSONA_HOME,
+                    hub_url=PERSONA_HUB_URL or None,
+                    root=ROOT,
+                )
+            self.reply(result)
+        except persona_diag.PersonaDiagError as e:
+            self.reply({"ok": False, "error": str(e)}, e.status)
+
+
+class PersonaHubActionHandler(JsonHandler):
+    lock = asyncio.Semaphore(1)
+
+    def prepare(self):
+        if not ipaddress.ip_address(self.request.remote_ip).is_loopback:
+            raise tornado.web.HTTPError(403)
+
+    async def post(self):
+        body = self.body()
+        if not isinstance(body, dict) or len(self.request.body) > 4096:
+            return self.reply({"ok": False, "error": "无效的 Persona 恢复请求"}, 400)
+        try:
+            async with self.lock:
+                result = await asyncio.to_thread(
+                    persona_diag.hub_action,
+                    body.get("action"),
+                    pod_name=body.get("pod"),
+                    confirmed=body.get("confirmed") is True,
+                    persona_home=PERSONA_HOME,
+                    root=ROOT,
+                )
+            self.reply(result)
+        except persona_diag.PersonaDiagError as e:
+            self.reply({"ok": False, "error": str(e)}, e.status)
 
 
 class PersonaHandler(JsonHandler):
@@ -1747,6 +1796,8 @@ def make_app():
         (r"/api/complete", CompleteHandler),
         (r"/api/upload", UploadHandler),
         (r"/api/history", HistoryHandler),
+        (r"/api/persona/diagnose", PersonaDiagHandler),
+        (r"/api/persona/hub-action", PersonaHubActionHandler),
         (r"/api/persona(?:/(?P<doctor>doctor)|/(?P<session>" + PERSONA_SESSION +
          r")/(?:(?P<action>rename|focus|prompt|close)|(?P<pane>" + PERSONA_PANE_URL +
          r")/(?P<terminal>" + PERSONA_TERMINAL + r")))?", PersonaHandler),

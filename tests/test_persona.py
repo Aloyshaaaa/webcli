@@ -387,3 +387,289 @@ class PersonaProxyTest(AsyncHTTPTestCase):
             r = self.fetch("/persona-app/api/v1/health")
             self.assertEqual(r.code, 502)
             self.assertIn("error", json.loads(r.body))
+
+
+class PersonaDiagTest(AsyncHTTPTestCase):
+    """Offline unit and API tests for persona_diag.py, server routes, and tools.py fallback."""
+
+    def get_app(self):
+        return server.make_app()
+
+    def setUp(self):
+        super().setUp()
+        import persona_diag
+        import tools
+
+        self.pd = persona_diag
+        self.tools = tools
+        tmp = tempfile.TemporaryDirectory(prefix="pdiag-")
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.home = self.root / "home"
+        self.pdir = self.home / ".persona"
+        self.pdir.mkdir(parents=True)
+        self.hub_dir = self.root / "persona-hub"
+        (self.hub_dir / "logs").mkdir(parents=True)
+        (self.hub_dir / ".instance.lock").write_text("hub-pod-old since 2026-12-01 00:00:00\n")
+        (self.hub_dir / "logs/boot.log").write_text("[2026-12-01 00:00:00] entry: hub-pod-old starting\n")
+        (self.hub_dir / "logs/hub.log").write_text(
+            "2026/12/01 10:27:40 info: running\n"
+            "assistant: 2026/12/01 10:27:41 channels: ch1: 飞书 /agent 没在运行; trying again\n"
+        )
+        self.pg_dir = self.root / "persona-pg"
+        self.pg_dir.mkdir()
+        (self.pg_dir / "postgres.log").write_text("2026-12-01 10:26:48 LOG: checkpoint complete\n")
+
+        (self.pdir / "link.json").write_text(json.dumps({"token": "super-secret-link-token"}))
+        self.link_status_path = self.pdir / "link.status.json"
+        self._write_link_status("connected")
+        (self.pdir / "link.log").write_text(
+            "2026/12/01 10:00:00 persona-link: passive: stream from 10.0.0.0/24\n"
+            "2026/12/01 10:27:53 persona-link: passive: stream from 10.0.0.0/24 ended\n"
+        )
+        (self.pdir / "node-attach.log").write_text(
+            '2026/12/01 10:27:53 node: level=WARN msg="connection lost" reason=EOF\n'
+            '2026/12/01 10:29:00 node: share_creation {"result":"send_error"} token=super-secret-link-token\n'
+        )
+        (self.pdir / "reconnect.log").write_text("Hub updated node-a to 10.0.0.10:18663\n")
+
+        self.env_file = self.root / ".env"
+        self.env_file.write_text(
+            f"WEBCLI_PERSONA_HOME={self.home}\n"
+            f"WEBCLI_PERSONA_HUB_DIR={self.hub_dir}\n"
+            f"WEBCLI_PERSONA_PG_DIR={self.pg_dir}\n"
+        )
+
+        self.state_patch = patch.object(server.Hub, "state", server.State())
+        self.home_patch = patch.object(server, "PERSONA_HOME", str(self.home))
+        self.root_patch = patch.object(server, "ROOT", str(self.root))
+        self.hub_url_patch = patch.object(server, "PERSONA_HUB_URL", "")
+        self.state_patch.start()
+        self.home_patch.start()
+        self.root_patch.start()
+        self.hub_url_patch.start()
+        self.addCleanup(self.state_patch.stop)
+        self.addCleanup(self.home_patch.stop)
+        self.addCleanup(self.root_patch.stop)
+        self.addCleanup(self.hub_url_patch.stop)
+
+    def _write_link_status(self, state, **extra):
+        payload = {
+            "state": state,
+            "mode": "passive",
+            "hub_name": "demo-hub",
+            "machine": "devbox",
+            "last_seen": "2026-12-01T10:27:29Z",
+            "version": "0.9.1",
+            "attention": {"needs_you": 0},
+        }
+        payload.update(extra)
+        self.link_status_path.write_text(json.dumps(payload))
+
+    def _base_hub(self, **overrides):
+        hub = {
+            "target": {"url": "http://demo-hub.local:18660", "host": "demo-hub.local", "port": 18660, "source": "config"},
+            "dns_ok": True, "resolved_ips": ["127.0.0.1"], "dns_error": "",
+            "tcp_ok": False, "tcp_latency_ms": None, "tcp_error": "connection_refused",
+            "ssh_tcp_ok": False, "http_ok": False, "http_status": None,
+            "http_version": "", "http_hub_name": "", "http_error": "",
+            "shared_logs": {
+                "lock_state": "free", "lock_holder": "hub-pod-old",
+                "boot_log_age_sec": 3600, "boot_tail": ["[2026-12-01 00:00:00] entry: hub-pod-old starting"],
+                "latest_boot_pod": "hub-pod-old", "latest_pg_check": "", "latest_personad": "",
+                "hub_log_age_sec": 600, "hub_tail": ["2026/12/01 10:27:40 info: running"],
+                "channel_warnings": [], "pg_log_age_sec": 600, "pg_tail": [], "pg_fatal": [],
+            },
+        }
+        hub.update(overrides)
+        return hub
+
+    def _base_local(self, *, node_ok=True, link_ok=True, state="listening"):
+        return {
+            "node_pids": [101] if node_ok else [],
+            "link_pids": [102] if link_ok else [],
+            "node_running": node_ok,
+            "link_running": link_ok,
+            "link_status": {"state": state, "last_seen": "2026-12-01T10:27:29Z", "last_seen_age_sec": 300, "error": ""},
+            "connector_address": "10.0.0.10:18663",
+            "link_log": {
+                "tail": ["2026/12/01 10:27:53 persona-link: passive: stream from 10.0.0.0/24 ended"],
+                "last_stream_ended": "2026/12/01 10:27:53 persona-link: passive: stream from 10.0.0.0/24 ended",
+                "last_stream_started": "", "last_paired": "", "age_sec": 300,
+            },
+            "node_log": {
+                "alerts": ['2026/12/01 10:27:53 node: level=WARN msg="connection lost"'],
+                "send_error_count": 1, "age_sec": 300,
+            },
+            "reconnect_tail": [],
+        }
+
+    def test_verdict_classification_matrix(self):
+        cfg = self.pd.load_config(str(self.env_file), persona_home=str(self.home), root=str(self.root))
+        cases = [
+            (
+                "healthy",
+                self._base_local(state="connected"),
+                self._base_hub(tcp_ok=True, http_ok=True, tcp_latency_ms=3, http_version="0.9.1"),
+                {"configured": True, "ok": True, "pods": [{"name": "hub-1", "status": "Running", "node": "node-b"}], "service": {"ready_replicas": 1}, "events": [], "capabilities": {"restart_pod": True}},
+                "healthy", False,
+            ),
+            (
+                "hub_pod_mount_failed",
+                self._base_local(state="listening"),
+                self._base_hub(),
+                {
+                    "configured": True, "ok": True,
+                    "service": {"ready_replicas": 0, "is_online": True, "replicas": 1},
+                    "pods": [{"name": "hub-stuck", "status": "Initializing", "status_msg": "PodInitializing", "node": "node-bad", "create_time": "2026-12-01T10:00:00Z"}],
+                    "events": [{"time": "2026-12-01T10:35:00Z", "type": "Warning", "reason": "FailedMount", "pod": "hub-stuck", "count": 5, "message": "mmlscluster timeout after 5 seconds"}],
+                    "capabilities": {"restart_pod": True},
+                },
+                "hub_pod_mount_failed", True,
+            ),
+            (
+                "hub_pod_quota_pending",
+                self._base_local(state="listening"),
+                self._base_hub(),
+                {
+                    "configured": True, "ok": True,
+                    "service": {"ready_replicas": 0, "is_online": True, "replicas": 1},
+                    "pods": [{"name": "hub-wait", "status": "Pending", "node": ""}],
+                    "events": [{"time": "2026-12-01T10:35:00Z", "type": "Warning", "reason": "FailedScheduling", "pod": "hub-wait", "count": 3, "message": "TeamQuotaNotEnough: requested 4"}],
+                    "capabilities": {"restart_pod": True},
+                },
+                "hub_pod_quota_pending", False,
+            ),
+            (
+                "hub_pod_starting",
+                self._base_local(state="listening"),
+                self._base_hub(shared_logs={**self._base_hub()["shared_logs"], "boot_log_age_sec": 15, "latest_personad": ""}),
+                {
+                    "configured": True, "ok": True,
+                    "service": {"ready_replicas": 0, "is_online": True, "replicas": 1},
+                    "pods": [{"name": "hub-boot", "status": "Running", "node": "node-ok"}],
+                    "events": [],
+                    "capabilities": {"restart_pod": True},
+                },
+                "hub_pod_starting", False,
+            ),
+            (
+                "local_node_down",
+                self._base_local(node_ok=False, link_ok=True, state="listening"),
+                self._base_hub(tcp_ok=True, http_ok=True),
+                {"configured": False, "ok": None, "capabilities": {"restart_pod": False}},
+                "local_node_down", False,
+            ),
+            (
+                "link_disconnected",
+                self._base_local(state="listening"),
+                self._base_hub(tcp_ok=True, http_ok=True),
+                {"configured": False, "ok": None, "capabilities": {"restart_pod": False}},
+                "link_disconnected", False,
+            ),
+            (
+                "hub_unreachable",
+                self._base_local(state="listening"),
+                self._base_hub(),
+                {"configured": False, "ok": None, "capabilities": {"restart_pod": False}},
+                "hub_unreachable", False,
+            ),
+        ]
+        for label, loc, hub, cluster, expected_code, expect_restart_rec in cases:
+            with self.subTest(case=label):
+                verdict, layers, timeline, actions, summary = self.pd._synthesize(loc, hub, cluster, cfg)
+                self.assertEqual(verdict["code"], expected_code)
+                self.assertEqual(len(layers), 4)
+                self.assertEqual(actions["restart_pod"]["recommended"], expect_restart_rec)
+                self.assertTrue(summary)
+                if label == "hub_pod_mount_failed":
+                    self.assertIn("hub-stuck", verdict["detail"])
+                    self.assertIn("node-bad", verdict["detail"])
+                    self.assertTrue(any(t["source"] == "cluster" for t in timeline))
+
+    def test_dotenv_isolation_on_persona_home_override(self):
+        env_path = self.root / "dotenv.env"
+        env_path.write_text(
+            "WEBCLI_PERSONA_HOME=/real/persona/home\n"
+            "WEBCLI_PERSONA_HUB_CMD=/real/hub-ctl\n"
+            "WEBCLI_PERSONA_HUB_DIR=/real/persona-hub\n"
+            "WEBCLI_PERSONA_PG_DIR=/real/persona-pg\n"
+            "WEBCLI_PERSONA_HUB_URL=http://real-hub:18660\n"
+        )
+        other_home = self.root / "other-home"
+        other_home.mkdir()
+        with patch.dict(os.environ, {"WEBCLI_PERSONA_HOME": str(other_home)}, clear=True):
+            cfg = self.pd.load_config(str(env_path))
+        self.assertTrue(cfg["isolated"])
+        self.assertEqual(cfg["hub_cmd"], "")
+        self.assertEqual(cfg["hub_dir"], "")
+        self.assertEqual(cfg["pg_dir"], "")
+        self.assertEqual(cfg["hub_url"], "")
+
+    def test_diagnose_redacts_secrets_and_meta_advertises_flag(self):
+        meta = json.loads(self.fetch("/api/meta").body)
+        self.assertTrue(meta["persona_diag"])
+        with patch.object(self.pd, "_find_local_pids", return_value={"node_pids": [10], "link_pids": [20]}):
+            with patch.object(self.pd, "_resolve_hub_target", return_value=None):
+                with patch.object(self.pd, "DEFAULT_ENV_FILE", str(self.env_file)):
+                    r = self.fetch("/api/persona/diagnose")
+        self.assertEqual(r.code, 200)
+        self.assertNotIn(b"super-secret-link-token", r.body)
+        data = json.loads(r.body)
+        self.assertTrue(data["ok"])
+        self.assertIn("verdict", data)
+        self.assertEqual(len(data["layers"]), 4)
+        self.assertIn("summary_text", data)
+        self.assertTrue(any("飞书 /agent" in w for w in data["verdict"]["warnings"]))
+
+    def test_hub_action_validation_and_tools_dispatch(self):
+        # Mock adapter script
+        ctl = self.root / "mock-hub-ctl"
+        ctl.write_text(
+            "#!/usr/bin/env python3\n"
+            "import json, sys\n"
+            "if sys.argv[1] == 'status':\n"
+            "    print(json.dumps({'ok': True, 'service': {'status': 'Running', 'ready_replicas': 1}, 'pods': [{'name': 'pod-a', 'status': 'Running', 'node': 'n1'}], 'events': [], 'capabilities': {'restart_pod': True}}))\n"
+            "elif sys.argv[1] == 'restart-pod':\n"
+            "    pod = sys.argv[3] if len(sys.argv) > 3 else 'pod-a'\n"
+            "    print(json.dumps({'ok': True, 'pod': pod, 'status': 'Terminating', 'message': 'restarting'}))\n"
+        )
+        ctl.chmod(0o755)
+        self.env_file.write_text(
+            f"WEBCLI_PERSONA_HOME={self.home}\n"
+            f"WEBCLI_PERSONA_HUB_DIR={self.hub_dir}\n"
+            f"WEBCLI_PERSONA_PG_DIR={self.pg_dir}\n"
+            f"WEBCLI_PERSONA_HUB_CMD={ctl}\n"
+        )
+        with patch.object(self.pd, "DEFAULT_ENV_FILE", str(self.env_file)):
+            # Unconfirmed restart -> 400
+            r = self.fetch("/api/persona/hub-action", method="POST",
+                           headers={"Content-Type": "application/json"},
+                           body=json.dumps({"action": "restart-pod", "pod": "pod-a", "confirmed": False}))
+            self.assertEqual(r.code, 400)
+            # Bad pod name -> 400
+            r = self.fetch("/api/persona/hub-action", method="POST",
+                           headers={"Content-Type": "application/json"},
+                           body=json.dumps({"action": "restart-pod", "pod": "bad;pod", "confirmed": True}))
+            self.assertEqual(r.code, 400)
+            # Unknown action -> 400
+            r = self.fetch("/api/persona/hub-action", method="POST",
+                           headers={"Content-Type": "application/json"},
+                           body=json.dumps({"action": "delete-service", "confirmed": True}))
+            self.assertEqual(r.code, 400)
+            # Valid confirmed restart -> 200
+            r = self.fetch("/api/persona/hub-action", method="POST",
+                           headers={"Content-Type": "application/json"},
+                           body=json.dumps({"action": "restart-pod", "pod": "pod-a", "confirmed": True}))
+            self.assertEqual(r.code, 200)
+            self.assertEqual(json.loads(r.body)["pod"], "pod-a")
+
+            # tools.py zero-restart dispatch paths
+            with patch.dict(os.environ, {"WEBCLI_PERSONA_HOME": str(self.home)}, clear=False):
+                with patch.object(self.pd, "_find_local_pids", return_value={"node_pids": [1], "link_pids": [2]}):
+                    with patch.object(self.pd, "_resolve_hub_target", return_value=None):
+                        d_res = self.tools.dispatch({"action": "persona_diagnose"})
+                self.assertTrue(d_res["ok"])
+                a_res = self.tools.dispatch({"action": "persona_hub_action", "op": "restart-pod", "pod": "pod-a", "confirmed": True})
+                self.assertTrue(a_res["ok"])
+                self.assertEqual(a_res["pod"], "pod-a")

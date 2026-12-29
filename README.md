@@ -72,7 +72,7 @@
 
 ### Monitoring & Zero-Build Architecture
 - **Pod & GPFS telemetry** — Live cgroup CPU/RAM sparklines, process-to-session links, plus GPFS throughput/IOPS, 4 KiB write+fsync latency probes, and D-state wait alerts.
-- **Optional Persona proxy** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`) and local node/herdr diagnostics when Persona is installed.
+- **Optional Persona proxy & outage diagnostics** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`), local node/herdr diagnostics, disconnection root-cause & timeline analysis (local process, link, Hub reachability, and optional cluster/log hooks), and gated recovery actions when Persona is installed.
 - **Zero frontend build** — Pure Python (`tornado` + stdlib) backend + vendored `xterm.js 6`, `CodeMirror 5`, `PDF.js 4`, and `noVNC 1.7`; works offline and behind `/proxy/<port>/`.
 
 ---

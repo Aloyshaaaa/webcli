@@ -1452,12 +1452,15 @@ document.addEventListener("visibilitychange", () => {
 // ---------- Persona ----------
 const personaDlg = $("#personaDlg");
 const persona = {
-  sessions: [], selected: null, busy: false, doctorLoaded: false,
+  sessions: [], selected: null, busy: false, doctorLoaded: false, diagLoaded: false,
   editing: null, scopeEdit: null, signature: null, generation: 0,
-  request: null, outputReq: null, timer: null, justClosed: false,
+  request: null, diagReq: null, outputReq: null, timer: null, justClosed: false,
+  diagData: null, recoverTimer: null,
 };
 const personaStates = {
   connected: "已连接", disconnected: "未连接", connecting: "连接中",
+  listening: "等待连接", initializing: "初始化中", pending: "排队中",
+  degraded: "部分异常", muted: "未配置",
   ok: "通过", warn: "有提醒", error: "异常", failed: "未通过",
   idle: "空闲", done: "已完成", working: "运行中", running: "运行中",
   blocked: "等待确认", unknown: "未知",
@@ -1839,11 +1842,283 @@ function renderPersonaOverview(data) {
   if (personaSelection()[1]) loadPersonaOutput();
 }
 
+function renderPersonaLayers(container, layers) {
+  container.replaceChildren();
+  for (const lay of Array.isArray(layers) ? layers : []) {
+    const card = el("div", "persona-layer");
+    card.dataset.status = lay.status || "muted";
+    const head = el("span", "persona-layer-label", lay.label || "");
+    const val = el("strong", "persona-layer-val");
+    const dot = el("i", "dot persona-state");
+    dot.dataset.state = lay.status || "muted";
+    dot.setAttribute("aria-hidden", "true");
+    val.append(dot, lay.value || "未知");
+    card.append(head, val);
+    if (lay.detail) {
+      const det = el("span", "persona-layer-detail", lay.detail);
+      det.title = lay.detail;
+      card.append(det);
+    }
+    container.append(card);
+  }
+}
+
+function renderPersonaTimelineItems(listEl, items, { isCluster = false } = {}) {
+  listEl.replaceChildren();
+  for (const item of items) {
+    const li = el("li", "persona-event-item");
+    li.dataset.level = item.level || (item.type === "Warning" ? "warn" : "info");
+    const meta = el("div", "persona-event-meta");
+    if (item.time) meta.append(el("span", "persona-event-time", item.time));
+    const tagText = isCluster
+      ? `${item.reason || "Event"}${item.count > 1 ? ` ×${item.count}` : ""}`
+      : ({ local: "本机", hub: "Hub", cluster: "集群" }[item.source] || item.source || "");
+    if (tagText) meta.append(el("span", "persona-event-tag", tagText));
+    const body = el("div", "persona-event-text", isCluster ? (item.message || "") : (item.text || ""));
+    li.append(meta, body);
+    listEl.append(li);
+  }
+}
+
+function buildPersonaLogExcerpt(diag) {
+  const sections = [];
+  const push = (title, lines) => {
+    const clean = (Array.isArray(lines) ? lines : []).filter(Boolean);
+    if (clean.length) sections.push(`=== ${title} ===\n${clean.join("\n")}`);
+  };
+  push("link.log", diag?.local?.link_log?.tail);
+  push("node-attach.log", diag?.local?.node_log?.alerts);
+  push("reconnect.log", diag?.local?.reconnect_tail);
+  push("boot.log", diag?.hub?.shared_logs?.boot_tail);
+  push("hub.log", diag?.hub?.shared_logs?.hub_tail);
+  push("postgres.log", diag?.hub?.shared_logs?.pg_tail);
+  return sections.join("\n\n");
+}
+
+function personaHubFeedback(text = "", error = false) {
+  const elNode = $("#personaHubFeedback");
+  elNode.textContent = text;
+  elNode.dataset.error = String(error);
+  const fbNode = $("#personaFallbackProgress");
+  if (fbNode && !$("#personaFallbackDiag").hidden) {
+    fbNode.textContent = text;
+    fbNode.dataset.error = String(error);
+  }
+}
+
+function closePersonaHubConfirms() {
+  $("#personaHubConfirm").hidden = true;
+  $("#personaFallbackConfirm").hidden = true;
+}
+
+function stopPersonaRecoveryPoll() {
+  clearTimeout(persona.recoverTimer);
+  persona.recoverTimer = null;
+}
+
+async function fetchPersonaDiag({ signal } = {}) {
+  if (state.meta?.persona_diag) {
+    return api("api/persona/diagnose", { signal });
+  }
+  const { data } = await runTool({ action: "persona_diagnose" }, { signal, label: "persona_diag" });
+  return data;
+}
+
+async function runPersonaHubAction(op, { pod = "", confirmed = false } = {}) {
+  if (state.meta?.persona_diag) {
+    return api("api/persona/hub-action", {
+      method: "POST",
+      body: { action: op, pod, confirmed },
+    });
+  }
+  const { data } = await runTool(
+    { action: "persona_hub_action", op, pod, confirmed },
+    { label: `persona_${op.replace(/-/g, "_")}` },
+  );
+  return data;
+}
+
+function renderPersonaDiagIntoDialog(diag) {
+  persona.diagData = diag;
+  const v = diag?.verdict || {};
+  const badgeState = v.level === "ok" ? "ok" : (v.level === "warn" ? "warn" : "error");
+  $("#personaVerdictBadge").replaceChildren(personaBadge(badgeState, v.title || "未知"));
+  $("#personaVerdictDetail").textContent = v.detail || "";
+  const hintEl = $("#personaVerdictHint");
+  hintEl.textContent = v.suggestion ? `建议：${v.suggestion}` : "";
+  hintEl.hidden = !v.suggestion || v.level === "ok";
+  const warns = Array.isArray(v.warnings) ? v.warnings.filter(Boolean) : [];
+  const warnEl = $("#personaVerdictWarnings");
+  warnEl.textContent = warns.length ? `非致命提醒：${warns.join("；")}` : "";
+  warnEl.hidden = !warns.length;
+
+  renderPersonaLayers($("#personaLayers"), diag?.layers);
+
+  const actions = diag?.actions || {};
+  const restartBtn = $("#personaRestartHubBtn");
+  restartBtn.hidden = !actions.restart_pod?.available;
+  restartBtn.dataset.pod = actions.restart_pod?.pod || "";
+  restartBtn.title = actions.restart_pod?.recommended
+    ? "推荐：重启当前异常 Pod 以重新调度（不改变服务地址）"
+    : "重启当前 Hub Pod 以重新调度（不删除服务）";
+
+  const reconnectBtn = $("#personaReconnectBtn");
+  reconnectBtn.hidden = !actions.reconnect?.available;
+
+  $("#personaCopyDiagBtn").hidden = !diag?.summary_text;
+
+  const timeline = Array.isArray(diag?.timeline) ? diag.timeline : [];
+  const events = Array.isArray(diag?.cluster?.events) ? diag.cluster.events : [];
+  const logText = buildPersonaLogExcerpt(diag);
+
+  $("#personaTimelineWrap").hidden = !timeline.length;
+  renderPersonaTimelineItems($("#personaTimelineList"), timeline);
+  $("#personaClusterEventsWrap").hidden = !events.length;
+  renderPersonaTimelineItems($("#personaClusterEventList"), events, { isCluster: true });
+  $("#personaLogExcerptsWrap").hidden = !logText;
+  $("#personaLogExcerpts").textContent = logText;
+
+  const details = $("#personaOutageDetails");
+  details.hidden = !timeline.length && !events.length && !logText;
+  if (v.level === "error") details.open = true;
+}
+
+function renderPersonaDiagIntoFallback(diag) {
+  personaWeb.diagData = diag;
+  const v = diag?.verdict || {};
+  if (v.title) $("#personaFallbackTitle").textContent = v.title;
+  if (v.detail) $("#personaFallbackDesc").textContent = v.detail;
+  $("#personaFallbackDiag").hidden = false;
+  renderPersonaLayers($("#personaFallbackLayers"), diag?.layers);
+  const sug = $("#personaFallbackSuggestion");
+  sug.textContent = v.suggestion ? `建议：${v.suggestion}` : "";
+  sug.hidden = !v.suggestion;
+
+  const actions = diag?.actions || {};
+  const restartBtn = $("#personaFallbackRestartBtn");
+  restartBtn.hidden = !actions.restart_pod?.available;
+  restartBtn.dataset.pod = actions.restart_pod?.pod || "";
+  $("#personaFallbackReconnectBtn").hidden = !actions.reconnect?.available;
+  $("#personaFallbackCopyBtn").hidden = !diag?.summary_text;
+
+  const timeline = Array.isArray(diag?.timeline) ? diag.timeline : [];
+  const wrap = $("#personaFallbackEventsWrap");
+  wrap.hidden = !timeline.length;
+  renderPersonaTimelineItems($("#personaFallbackEvents"), timeline);
+  if (timeline.length) wrap.open = true;
+}
+
+function schedulePersonaRecoveryPoll(deadlineMs) {
+  stopPersonaRecoveryPoll();
+  if (Date.now() > deadlineMs) {
+    personaHubFeedback("等待超时：Hub 尚未完成恢复，请点击「刷新」查看最新状态。", true);
+    return;
+  }
+  if (!personaDlg.open && state.view !== "persona") return;
+  persona.recoverTimer = setTimeout(async () => {
+    persona.recoverTimer = null;
+    if (!personaDlg.open && state.view !== "persona") return;
+    try {
+      const proxyBase = new URL(state.meta?.persona_web_path || "persona-app/", BASE).href;
+      const healthRes = await fetch(new URL("api/v1/health", proxyBase), { cache: "no-store" });
+      if (healthRes.ok) {
+        const hd = await healthRes.json().catch(() => ({}));
+        if (hd && hd.ok) {
+          personaHubFeedback("Persona Hub 已恢复在线！");
+          toast("Persona Hub 已恢复在线");
+          closePersonaHubConfirms();
+          if (state.view === "persona") probePersonaWeb({ forceReload: true });
+          if (personaDlg.open) refreshPersona(true);
+          return;
+        }
+      }
+    } catch (_) {
+      // still restarting
+    }
+    try {
+      const diag = await fetchPersonaDiag();
+      if (personaDlg.open) renderPersonaDiagIntoDialog(diag);
+      if (state.view === "persona" && !$("#personaFallback").hidden) renderPersonaDiagIntoFallback(diag);
+      const pod = diag?.cluster?.pods?.[0];
+      const msg = diag?.verdict?.title
+        ? `恢复中：${diag.verdict.title}${pod?.node ? `（${pod.node}）` : ""}…`
+        : "等待 Hub 重新调度与启动…";
+      personaHubFeedback(msg);
+      if (diag?.verdict?.code === "healthy") {
+        toast("Persona Hub 已恢复在线");
+        closePersonaHubConfirms();
+        if (state.view === "persona") probePersonaWeb({ forceReload: true });
+        if (personaDlg.open) refreshPersona(true);
+        return;
+      }
+    } catch (_) {
+      // keep polling briefly
+    }
+    schedulePersonaRecoveryPoll(deadlineMs);
+  }, 5000);
+}
+
+async function executePersonaRestartPod(podName) {
+  closePersonaHubConfirms();
+  personaHubFeedback(`正在请求重启 Hub Pod${podName ? ` (${podName})` : ""}…`);
+  $("#personaRestartHubBtn").disabled = true;
+  $("#personaFallbackRestartBtn").disabled = true;
+  try {
+    const res = await runPersonaHubAction("restart-pod", { pod: podName, confirmed: true });
+    personaHubFeedback(`已触发 Pod 重启（${res.pod || podName || "新实例"}），正在等待重新调度与启动…`);
+    toast("已触发 Persona Hub Pod 重启");
+    schedulePersonaRecoveryPoll(Date.now() + 150000);
+  } catch (e) {
+    personaHubFeedback(`重启失败：${e.message}`, true);
+  } finally {
+    $("#personaRestartHubBtn").disabled = false;
+    $("#personaFallbackRestartBtn").disabled = false;
+  }
+}
+
+async function executePersonaReconnect() {
+  personaHubFeedback("正在执行重新配对 Link…");
+  $("#personaReconnectBtn").disabled = true;
+  $("#personaFallbackReconnectBtn").disabled = true;
+  try {
+    const res = await runPersonaHubAction("reconnect", { confirmed: true });
+    personaHubFeedback(res.message || "已完成重新配对");
+    toast("Persona Link 重新配对成功");
+    if (personaDlg.open) refreshPersona(true);
+    if (state.view === "persona") probePersonaWeb({ forceReload: true });
+  } catch (e) {
+    personaHubFeedback(`重新配对失败：${e.message}`, true);
+  } finally {
+    $("#personaReconnectBtn").disabled = false;
+    $("#personaFallbackReconnectBtn").disabled = false;
+  }
+}
+
+function openPersonaRestartConfirm(target) {
+  const pod = (target === "fallback" ? $("#personaFallbackRestartBtn") : $("#personaRestartHubBtn")).dataset.pod || "";
+  const label = pod ? ` ${pod}` : "";
+  const msg = `将重启 Hub Pod${label}，让集群重新调度到健康节点（不会删除服务或改变外部地址）。确认继续？`;
+  closePersonaHubConfirms();
+  if (target === "fallback") {
+    $("#personaFallbackConfirmText").textContent = msg;
+    $("#personaFallbackConfirm").hidden = false;
+    $("#personaFallbackConfirmOk").dataset.pod = pod;
+    $("#personaFallbackConfirmCancel").focus();
+  } else {
+    $("#personaHubConfirmText").textContent = msg;
+    $("#personaHubConfirm").hidden = false;
+    $("#personaHubConfirmOk").dataset.pod = pod;
+    $("#personaHubConfirmCancel").focus();
+  }
+}
+
 const personaVisible = () => personaDlg.open && !document.hidden && document.hasFocus();
 function stopPersonaPoll() {
   clearTimeout(persona.timer);
   persona.request?.abort();
   persona.request = null;
+  persona.diagReq?.abort();
+  persona.diagReq = null;
   cancelPersonaOutput();
 }
 
@@ -1857,6 +2132,26 @@ async function refreshPersona(checkDoctor = false) {
   }).catch((e) => {
     if (!req.signal.aborted) $("#personaError").textContent = `无法读取 Persona 状态：${e.message}`;
   });
+  let diagPromise = Promise.resolve();
+  if (checkDoctor || !persona.diagLoaded) {
+    const diagCtl = persona.diagReq = new AbortController();
+    $("#personaVerdictBadge").textContent = "诊断中…";
+    $("#personaVerdictDetail").textContent = "正在检查本机进程、Link、Hub 连通性与集群状态…";
+    $("#personaVerdictHint").hidden = true;
+    $("#personaVerdictWarnings").hidden = true;
+    diagPromise = fetchPersonaDiag({ signal: diagCtl.signal }).then((data) => {
+      if (diagCtl.signal.aborted || req.signal.aborted) return;
+      renderPersonaDiagIntoDialog(data);
+      persona.diagLoaded = true;
+    }).catch((e) => {
+      if (diagCtl.signal.aborted || req.signal.aborted) return;
+      $("#personaVerdictBadge").replaceChildren(personaBadge("error", "诊断暂不可用"));
+      $("#personaVerdictDetail").textContent = e.message || "无法运行失联诊断";
+      persona.diagLoaded = true;
+    }).finally(() => {
+      if (persona.diagReq === diagCtl) persona.diagReq = null;
+    });
+  }
   if (checkDoctor || !persona.doctorLoaded) {
     $("#personaDoctor").textContent = "读取中…";
     $("#personaDoctorMeta").textContent = "";
@@ -1873,7 +2168,7 @@ async function refreshPersona(checkDoctor = false) {
       persona.doctorLoaded = true;
     });
   }
-  await overview;
+  await Promise.all([overview, diagPromise]);
   if (persona.request === req && personaVisible()) {
     persona.request = null;
     persona.timer = setTimeout(refreshPersona, 4000);
@@ -1977,6 +2272,8 @@ const personaWeb = {
   loadedUrl: null,
   resolvedBase: null,
   probeCtl: null,
+  diagCtl: null,
+  diagData: null,
 };
 
 function normalizePersonaUrl(raw) {
@@ -2013,6 +2310,33 @@ function showPersonaFallback({ title, desc, cmd = "", showUrlForm = false, state
   $("#personaCustomUrl").value = custom;
   $("#personaClearUrlBtn").hidden = !custom;
   $("#personaViewTab").hidden = !personaWeb.resolvedBase;
+  $("#personaFallbackDiag").hidden = true;
+  $("#personaFallbackRestartBtn").hidden = true;
+  $("#personaFallbackReconnectBtn").hidden = true;
+  $("#personaFallbackCopyBtn").hidden = true;
+  $("#personaFallbackConfirm").hidden = true;
+  $("#personaFallbackProgress").textContent = "";
+}
+
+async function loadPersonaFallbackDiag() {
+  personaWeb.diagCtl?.abort();
+  const ctl = personaWeb.diagCtl = new AbortController();
+  const sug = $("#personaFallbackSuggestion");
+  $("#personaFallbackDiag").hidden = false;
+  $("#personaFallbackLayers").replaceChildren();
+  $("#personaFallbackEventsWrap").hidden = true;
+  sug.hidden = false;
+  sug.textContent = "正在自动排查失联原因（本机进程 / Link / Hub 连通 / 集群 Pod）…";
+  try {
+    const diag = await fetchPersonaDiag({ signal: ctl.signal });
+    if (ctl.signal.aborted || state.view !== "persona" || !$("#personaFrame").hidden) return;
+    renderPersonaDiagIntoFallback(diag);
+  } catch (e) {
+    if (ctl.signal.aborted) return;
+    sug.textContent = `自动诊断暂不可用：${e.message || "请打开节点诊断查看详情"}`;
+  } finally {
+    if (personaWeb.diagCtl === ctl) personaWeb.diagCtl = null;
+  }
 }
 
 function mountPersonaFrame(url, { forceReload = false, badge = "官方网页端", tip = "" } = {}) {
@@ -2091,6 +2415,7 @@ async function probePersonaWeb({ forceReload = false } = {}) {
       stateKey: "error",
       badge: `连接失败 (${res.status})`,
     });
+    loadPersonaFallbackDiag();
   } catch (e) {
     if (ctl.signal.aborted) return;
     personaWeb.resolvedBase = null;
@@ -2103,6 +2428,7 @@ async function probePersonaWeb({ forceReload = false } = {}) {
       stateKey: "error",
       badge: "连接失败",
     });
+    loadPersonaFallbackDiag();
   } finally {
     if (personaWeb.probeCtl === ctl) personaWeb.probeCtl = null;
   }
@@ -2121,6 +2447,9 @@ function openPersonaView({ forceReload = false } = {}) {
 
 function closePersonaView() {
   if (state.view !== "persona") return;
+  personaWeb.probeCtl?.abort();
+  personaWeb.diagCtl?.abort();
+  stopPersonaRecoveryPoll();
   state.view = "term";
   renderTree();
   renderBar();
@@ -2134,6 +2463,9 @@ function closePersonaView() {
 function openPersonaDiag() {
   ++persona.generation;
   persona.doctorLoaded = false;
+  persona.diagLoaded = false;
+  closePersonaHubConfirms();
+  personaHubFeedback("");
   personaDlg.showModal();
   refreshPersona(true);
 }
@@ -2167,10 +2499,27 @@ $("#personaClearUrlBtn").onclick = () => {
   probePersonaWeb({ forceReload: true });
 };
 $("#personaRefresh").onclick = () => refreshPersona(true);
+$("#personaRestartHubBtn").onclick = () => openPersonaRestartConfirm("dialog");
+$("#personaFallbackRestartBtn").onclick = () => openPersonaRestartConfirm("fallback");
+$("#personaHubConfirmCancel").onclick = () => closePersonaHubConfirms();
+$("#personaFallbackConfirmCancel").onclick = () => closePersonaHubConfirms();
+$("#personaHubConfirmOk").onclick = (e) => executePersonaRestartPod(e.currentTarget.dataset.pod || "");
+$("#personaFallbackConfirmOk").onclick = (e) => executePersonaRestartPod(e.currentTarget.dataset.pod || "");
+$("#personaReconnectBtn").onclick = executePersonaReconnect;
+$("#personaFallbackReconnectBtn").onclick = executePersonaReconnect;
+$("#personaCopyDiagBtn").onclick = () => {
+  if (persona.diagData?.summary_text) copyText(persona.diagData.summary_text, "失联诊断报告已复制");
+};
+$("#personaFallbackCopyBtn").onclick = () => {
+  if (personaWeb.diagData?.summary_text) copyText(personaWeb.diagData.summary_text, "失联诊断报告已复制");
+};
 $("#personaClose").onclick = () => personaDlg.close();
 personaDlg.addEventListener("click", (e) => { if (e.target === personaDlg) personaDlg.close(); });
 personaDlg.addEventListener("cancel", (e) => {
-  if (!$("#personaEditor").hidden) {
+  if (!$("#personaHubConfirm").hidden) {
+    e.preventDefault();
+    closePersonaHubConfirms();
+  } else if (!$("#personaEditor").hidden) {
     e.preventDefault();
     $("#personaCancel").click();
   } else if (!$("#personaScopeEditor").hidden) {
@@ -2181,10 +2530,14 @@ personaDlg.addEventListener("cancel", (e) => {
 personaDlg.addEventListener("close", () => {
   if (personaDlg.open) return;
   stopPersonaPoll();
+  stopPersonaRecoveryPoll();
+  closePersonaHubConfirms();
   closePersonaEditor();
   closePersonaScopeEditor();
   personaFeedback();
+  personaHubFeedback("");
   $("#personaChecks").open = false;
+  $("#personaOutageDetails").open = false;
 });
 const syncPersonaPoll = () => { if (personaVisible()) refreshPersona(); else stopPersonaPoll(); };
 document.addEventListener("visibilitychange", syncPersonaPoll);
