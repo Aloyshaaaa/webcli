@@ -11,7 +11,7 @@ const state = {
   meta: null,
   sessions: [],
   active: localStorage.getItem("webcli.active") || null,
-  view: "term", // "term" | "persona"
+  view: "term", // "term" | "persona" | "browser"
   terms: new Map(), // id -> {term, fit, ws, el, opened}
 };
 
@@ -114,6 +114,12 @@ function connectEvents() {
       const raw = m.sessions || [];
       for (const s of raw) {
         if (isInternalSession(s) && !s.alive && !activeToolIds.has(s.id) && !reapedToolIds.has(s.id)) {
+          reapedToolIds.add(s.id);
+          fetch(new URL(`api/sessions/${s.id}`, BASE), { method: "DELETE" }).catch(() => {});
+        } else if (
+          s.kind === "shell" && s.name === BROWSER_BRIDGE_NAME && s.alive && s.clients === 0 &&
+          !activeToolIds.has(s.id) && !reapedToolIds.has(s.id) && (Date.now() / 1000 - s.created > 8)
+        ) {
           reapedToolIds.add(s.id);
           fetch(new URL(`api/sessions/${s.id}`, BASE), { method: "DELETE" }).catch(() => {});
         }
@@ -324,7 +330,7 @@ function renderTree(force = false) {
       const idx = inRes ? 0 : state.order.push(s);
       return item({
         cls: (s.alive ? "" : "dead") + (s.alive && Date.now() / 1000 - s.last_output < 2 ? " busy" : ""),
-        kind, title, num: idx && idx <= 9 ? String(idx) : "", selected: state.view !== "persona" && s.id === state.active,
+        kind, title, num: idx && idx <= 9 ? String(idx) : "", selected: state.view === "term" && s.id === state.active,
         meta: `${shortPath(s.cwd)} · ${s.alive ? (inRes ? "运行中 · " : "") + ago(s.last_output) : "已退出"}`,
         tip: `${title}\n${s.cmd}\n${s.cwd}${inRes ? (s.alive ? "\n点击放回「进行中」" : "\n点击重新恢复对话") : ""}`,
         onOpen: inRes ? () => restore(s) : () => select(s.id),
@@ -440,13 +446,13 @@ function renderList() {
   }
   if (state.active && !byId(state.active)) state.active = null;
   // after a page load the remembered session has no terminal yet
-  if (state.active && !state.terms.has(state.active)) { select(state.active, { keepView: state.view === "persona" }); return; }
+  if (state.active && !state.terms.has(state.active)) { select(state.active, { keepView: state.view !== "term" }); return; }
   if (!state.active && state.sessions.length) {
     const unfolded = state.sessions.filter((s) => !isFolded(s.kind, foldKey(s)));
     const alive = unfolded.filter((s) => s.alive);
     const pick = alive.at(-1) || unfolded.at(-1);
     if (pick) {
-      select(pick.id, { keepView: state.view === "persona" });
+      select(pick.id, { keepView: state.view !== "term" });
       return;
     }
   }
@@ -459,13 +465,23 @@ $("#search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.ta
 
 function renderBar() {
   const inPersona = state.view === "persona";
+  const inBrowser = state.view === "browser";
+  const inOverlay = inPersona || inBrowser;
   $("#personaView").hidden = !inPersona;
-  $("#terms").hidden = inPersona;
+  $("#browserView").hidden = !inBrowser;
+  $("#terms").hidden = inOverlay;
   $("#personaBtn").setAttribute("aria-pressed", String(inPersona));
+  $("#browserSideEntry").setAttribute("aria-pressed", String(inBrowser));
   if (inPersona) {
     $("#bar").hidden = true;
     $("#welcome").hidden = true;
     document.title = "Persona · webcli";
+    return;
+  }
+  if (inBrowser) {
+    $("#bar").hidden = true;
+    $("#welcome").hidden = true;
+    document.title = "浏览器 · webcli";
     return;
   }
   const s = byId(state.active);
@@ -708,7 +724,7 @@ function select(id, { keepView = false } = {}) {
   renderTree();
   if (!keepView) $("#app").classList.remove("side-open");
   renderBar();
-  if (state.view !== "persona") {
+  if (state.view === "term") {
     safeFit(t);
     t.term.focus();
   }
@@ -936,11 +952,13 @@ $("#welcomeSideBtn").onclick = toggleSide;
 
 // ---------- global shortcuts ----------
 document.addEventListener("keydown", (e) => {
+  if (state.view === "browser" && $("#browserScreen").contains(document.activeElement)) return;
   if (!e.altKey || e.ctrlKey || e.metaKey || transcriptDlg.open || dlg.open || $("#monDlg").open || $("#personaDlg").open || $("#filesDlg").open || $("#pdfDlg").open) return;
   if (e.code === "KeyN") { e.preventDefault(); openNew(byId(state.active)?.kind || "claude"); }
   else if (e.code === "KeyB") { e.preventDefault(); toggleSide(); }
   else if (e.code === "KeyO") { e.preventDefault(); openFiles(); }
   else if (e.code === "KeyP") { e.preventDefault(); openPdf(); }
+  else if (e.code === "KeyW" && !$("#browserSideEntry").hidden) { e.preventDefault(); openBrowserView(); }
   else if (/^Digit[1-9]$/.test(e.code)) {
     const s = state.order[Number(e.code.slice(5)) - 1];
     if (s) { e.preventDefault(); select(s.id); }
@@ -949,6 +967,7 @@ document.addEventListener("keydown", (e) => {
 
 // font size: Ctrl + = / - (stored per browser)
 document.addEventListener("keydown", (e) => {
+  if (state.view === "browser") return;
   if (!e.ctrlKey || e.shiftKey || !["Equal", "Minus"].includes(e.code)) return;
   e.preventDefault();
   const size = Math.min(22, Math.max(10, (Number(localStorage.getItem("webcli.fontSize")) || 13) + (e.code === "Equal" ? 1 : -1)));
@@ -3204,6 +3223,130 @@ pdfDlg.addEventListener("close", () => {
   revokePdfBlob();
 });
 
+// ---------- Remote Browser (noVNC) ----------
+const BROWSER_BRIDGE_NAME = "__webcli_tool_browser_bridge";
+let browserCtl = null;
+let browserModPromise = null;
+
+function setBrowserEntriesVisible(visible) {
+  $("#browserSideEntry").hidden = !visible;
+  $("#browserBtn").hidden = !visible;
+}
+
+function setBrowserSideDot(key) {
+  const dot = $("#browserSideDot");
+  if (dot) dot.dataset.state = key || "idle";
+}
+
+async function ensureBrowserCtl() {
+  if (browserCtl) return browserCtl;
+  if (!browserModPromise) {
+    browserModPromise = import(new URL("browser-client.js?v=1", BASE).href);
+  }
+  const mod = await browserModPromise;
+  browserCtl = mod.createBrowserController({
+    els: {
+      screen: $("#browserScreen"),
+      overlay: $("#browserOverlay"),
+      overlayTitle: $("#browserOverlayTitle"),
+      overlayDesc: $("#browserOverlayDesc"),
+      overlayPrimaryBtn: $("#browserOverlayPrimaryBtn"),
+      overlayRefreshBtn: $("#browserOverlayRefreshBtn"),
+      statusDot: $("#browserViewDot"),
+      statusMeta: $("#browserViewMeta"),
+      urlForm: $("#browserUrlForm"),
+      urlInput: $("#browserUrlInput"),
+      textBtn: $("#browserTextBtn"),
+      textBar: $("#browserTextBar"),
+      textForm: $("#browserTextForm"),
+      textInput: $("#browserTextInput"),
+      textCloseBtn: $("#browserTextCloseBtn"),
+      clipPreview: $("#browserClipPreview"),
+      clipCopyBtn: $("#browserClipCopyBtn"),
+      scaleBtn: $("#browserScaleBtn"),
+      reconnectBtn: $("#browserReconnectBtn"),
+      restartChromeBtn: $("#browserRestartChromeBtn"),
+      powerBtn: $("#browserPowerBtn"),
+    },
+    base: BASE,
+    wsBase: WS_BASE,
+    getMeta: () => state.meta,
+    runTool,
+    activeToolIds,
+    toast,
+    copyText,
+    onStatusChange: (key) => setBrowserSideDot(key),
+  });
+  return browserCtl;
+}
+
+async function openBrowserView() {
+  state.view = "browser";
+  $("#app").classList.remove("side-open");
+  renderTree();
+  renderBar();
+  try {
+    const ctl = await ensureBrowserCtl();
+    await ctl.open({ autoConnect: true });
+  } catch (err) {
+    $("#browserOverlay").hidden = false;
+    $("#browserOverlayTitle").textContent = "加载远程浏览器模块失败";
+    $("#browserOverlayDesc").textContent = err.message || String(err);
+    $("#browserOverlayPrimaryBtn").hidden = true;
+    setBrowserSideDot("error");
+    $("#browserViewDot").dataset.state = "error";
+    $("#browserViewMeta").textContent = "加载失败";
+  }
+}
+
+function closeBrowserView() {
+  if (state.view !== "browser") return;
+  state.view = "term";
+  renderTree();
+  renderBar();
+  const t = state.terms.get(state.active);
+  if (t) {
+    safeFit(t);
+    t.term.focus();
+  }
+}
+
+async function probeBrowserAvailability() {
+  if (state.meta?.browser) {
+    setBrowserEntriesVisible(!!state.meta.browser.enabled);
+    if (state.meta.browser.enabled) {
+      fetch(new URL("api/browser/status", BASE), { cache: "no-store" })
+        .then((r) => r.json())
+        .then((st) => {
+          if (st?.ok) setBrowserSideDot(st.sock_ready ? "connected" : "idle");
+        })
+        .catch(() => {});
+    }
+    return;
+  }
+  // Zero-restart fallback: backend PID has not restarted yet, so probe via tools.py.
+  try {
+    const { data } = await runTool({ action: "browser_status" }, { label: "browser_probe" });
+    if (data?.ok && data.enabled) {
+      state.browserMeta = data;
+      setBrowserEntriesVisible(true);
+      setBrowserSideDot(data.sock_ready ? "connected" : "idle");
+      if (state.view === "browser") openBrowserView();
+    }
+  } catch (_) {
+    // browser integration not configured
+  }
+}
+
+$("#browserSideEntry").onclick = () => openBrowserView();
+$("#browserBtn").onclick = () => openBrowserView();
+$("#browserBarSideBtn").onclick = toggleSide;
+$("#browserBackBtn").onclick = closeBrowserView;
+$("#browserTabBtn").onclick = () => {
+  window.open(new URL("browser.html", BASE), "_blank", "noopener");
+};
+window.addEventListener("pagehide", () => { browserCtl?.destroy(); });
+
 // ---------- boot ----------
 (async () => {
   try {
@@ -3211,14 +3354,19 @@ pdfDlg.addEventListener("close", () => {
     state.folded = state.meta.folded || {};
     $("#host").textContent = state.meta.host;
     $("#personaBtn").hidden = !state.meta.persona;
+    if (state.meta.browser?.enabled) setBrowserEntriesVisible(true);
   } catch (e) {
     toast("连不上后端：" + e.message);
     state.meta = { recent: [], kinds: {}, root: "" };
   }
-  if (new URLSearchParams(location.search).get("view") === "persona" || location.hash === "#persona") {
+  const initView = new URLSearchParams(location.search).get("view");
+  if (initView === "persona" || location.hash === "#persona") {
     openPersonaView();
+  } else if (initView === "browser" || location.hash === "#browser") {
+    openBrowserView();
   }
   connectEvents();
   loadHistory();
+  probeBrowserAvailability();
   setTimeout(() => { if (!state.gpfsNative && !document.hidden) pollGpfsFallback({ probe: "full" }); }, 1500);
 })();

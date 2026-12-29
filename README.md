@@ -13,7 +13,7 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-**webcli** is a lightweight, self-hosted browser workspace for running persistent AI coding CLI agents (**Claude Code**, **Codex**, **Antigravity**, and plain shells) on a Linux dev box or container — bundled with a built-in **File Browser**, **PDF Compiler**, **Local Overleaf LaTeX IDE (with bidirectional SyncTeX)**, and **Pod / GPFS Resource Monitor**.
+**webcli** is a lightweight, self-hosted browser workspace for running persistent AI coding CLI agents (**Claude Code**, **Codex**, **Antigravity**, and plain shells) on a Linux dev box or container — bundled with a built-in **File Browser**, **PDF Compiler**, **Local Overleaf LaTeX IDE (with bidirectional SyncTeX)**, **Remote Browser (noVNC)**, and **Pod / GPFS Resource Monitor**.
 
 ---
 
@@ -24,6 +24,7 @@
 | **Multi-Agent Terminal** | Persistent PTY sessions for **Claude Code**, **Codex**, **Antigravity** & **Shell** with one-click history resume |
 | **Files & PDF Compiler** | Clipboard screenshot upload, clickable terminal paths, file browser, and streaming LaTeX / MD / HTML → PDF |
 | **Local Overleaf IDE** | Three-pane LaTeX editor + live PDF.js viewer + bidirectional **SyncTeX** (no Docker or MongoDB) |
+| **Remote Browser (noVNC)** | Built-in or standalone remote desktop/Chromium view over local VNC socket with URL open, text paste & on-demand start/stop |
 | **Resource & GPFS Monitor** | Live cgroup CPU/RAM, per-session process attribution, and GPFS IOPS, latency & D-state overload alerts |
 
 ---
@@ -64,10 +65,15 @@
 - **Three-pane Local Overleaf (`/overleaf.html`)** — Project tree, section outline, CodeMirror 5 editor (`\cite{}` / `\ref{}` autocomplete), and multi-page PDF.js preview.
 - **Bidirectional SyncTeX & conflict safety** — Jump Source ↔ PDF in both directions; auto-syncs external agent edits with conflict protection.
 
+### Remote Browser (noVNC)
+- **Single-port remote Chromium** — Connects directly to a local VNC Unix socket or loopback TCP endpoint (`/ws/browser`) with no separate port or password prompt.
+- **Embedded or standalone tab** — Switch smoothly between terminals and the remote browser (`Alt+W`), or pop it out to `/browser.html`.
+- **Practical controls** — Open URLs directly, send CJK/long text, inspect remote clipboard, toggle viewport scaling vs. dynamic resize, restart Chromium, or stop the desktop to free memory.
+
 ### Monitoring & Zero-Build Architecture
 - **Pod & GPFS telemetry** — Live cgroup CPU/RAM sparklines, process-to-session links, plus GPFS throughput/IOPS, 4 KiB write+fsync latency probes, and D-state wait alerts.
 - **Optional Persona proxy** — Built-in HTTP + WebSocket reverse proxy (`/persona-app/`) and local node/herdr diagnostics when Persona is installed.
-- **Zero frontend build** — Pure Python (`tornado` + stdlib) backend + vendored `xterm.js 6`, `CodeMirror 5`, and `PDF.js 4`; works offline and behind `/proxy/<port>/`.
+- **Zero frontend build** — Pure Python (`tornado` + stdlib) backend + vendored `xterm.js 6`, `CodeMirror 5`, `PDF.js 4`, and `noVNC 1.7`; works offline and behind `/proxy/<port>/`.
 
 ---
 
@@ -145,6 +151,10 @@ All settings are optional and can be placed in a local `.env` file (automaticall
 | `WEBCLI_CHROME_BIN` | auto-detect | Custom path to Chromium / Chrome binary for MD/HTML → PDF |
 | `WEBCLI_STATE` | `./state.json` | Path to persistent UI state file |
 | `WEBCLI_UPLOAD_DIR` | `./uploads` | Directory for uploaded files and pasted screenshots |
+| `WEBCLI_BROWSER_SOCK` | unset | Local VNC Unix socket path or loopback TCP (`127.0.0.1:5900`) for Remote Browser |
+| `WEBCLI_BROWSER_CMD` | unset | Optional control script supporting `status \| start \| stop \| restart \| browser-restart` |
+| `WEBCLI_BROWSER_OPEN_CMD` | unset | Optional command that opens a URL passed as its final argument |
+| `WEBCLI_BROWSER_TYPE_CMD` | unset | Optional command that pastes/types text passed as its final argument |
 
 ---
 
@@ -155,6 +165,7 @@ All settings are optional and can be placed in a local `.env` file (automaticall
 | `Alt + N` | New session dialog |
 | `Alt + O` | Open File Browser |
 | `Alt + P` | Open PDF Compiler |
+| `Alt + W` | Open Remote Browser (when configured) |
 | `Alt + 1–9` | Switch between active sessions |
 | `Alt + B` | Toggle sidebar |
 | `Ctrl + Shift + C` | Copy selection |
@@ -206,3 +217,4 @@ Vendored frontend libraries retain their original licenses (see [static/vendor/V
 - [xterm.js](https://xtermjs.org/) (MIT)
 - [CodeMirror 5](https://codemirror.net/5/) (MIT)
 - [PDF.js](https://mozilla.github.io/pdf.js/) (Apache-2.0)
+- [noVNC](https://novnc.com/) (MPL-2.0)

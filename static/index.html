@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="vendor/xterm.css">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
   <div class="app" id="app">
@@ -34,13 +34,17 @@
           <button class="btn side-tool" id="sidePdfBtn" type="button" aria-haspopup="dialog" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译</button>
           <button class="btn side-tool overleaf-tool" id="sideOverleafBtn" type="button" title="在新标签页打开本地 Overleaf LaTeX 编辑器">Overleaf</button>
         </div>
+        <button class="btn browser-entry" id="browserSideEntry" type="button" aria-pressed="false" hidden>
+          <span class="browser-entry-main"><i class="dot browser-state" id="browserSideDot" data-state="idle"></i>浏览器</span>
+          <span aria-hidden="true">›</span>
+        </button>
         <button class="btn persona-entry" id="personaBtn" type="button" aria-pressed="false" hidden>Persona <span aria-hidden="true">›</span></button>
         <button class="mon" id="monBtn" type="button" aria-haspopup="dialog" title="资源监控：点开看 CPU、内存与 GPFS 持久盘详情">
           <span class="mon-row"><span class="mon-label">CPU</span><span class="meter" id="cpuMeter"><i></i></span><span class="mon-val" id="cpuVal">…</span></span>
           <span class="mon-row"><span class="mon-label">内存</span><span class="meter" id="memMeter"><i></i></span><span class="mon-val" id="memVal">…</span></span>
           <span class="mon-row"><span class="mon-label">GPFS</span><span class="meter" id="gpfsMeter"><i></i></span><span class="mon-val" id="gpfsVal">…</span></span>
         </button>
-        <p class="keys"><kbd>Alt</kbd>+<kbd>N</kbd> 新建 · <kbd>Alt</kbd>+<kbd>O</kbd> 文件 · <kbd>Alt</kbd>+<kbd>P</kbd> 编译 · <kbd>Alt</kbd>+<kbd>B</kbd> 侧栏</p>
+        <p class="keys"><kbd>Alt</kbd>+<kbd>N</kbd> 新建 · <kbd>Alt</kbd>+<kbd>O</kbd> 文件 · <kbd>Alt</kbd>+<kbd>P</kbd> 编译 · <kbd>Alt</kbd>+<kbd>W</kbd> 浏览器 · <kbd>Alt</kbd>+<kbd>B</kbd> 侧栏</p>
       </footer>
     </aside>
 
@@ -57,6 +61,7 @@
         <button class="btn ghost" id="filesBtn" type="button" title="浏览并打开开发机上的文件 (Alt+O)">打开文件</button>
         <button class="btn ghost" id="pdfBtn" type="button" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译 PDF</button>
         <button class="btn ghost" id="overleafBtn" type="button" title="在新标签页打开本地 Overleaf LaTeX 编辑器">Overleaf</button>
+        <button class="btn ghost" id="browserBtn" type="button" title="打开远程浏览器 (Alt+W)" hidden>浏览器</button>
         <button class="btn ghost" id="attachBtn" title="上传文件到开发机并把路径填进输入框；也可以直接粘贴截图或把文件拖进终端">上传文件</button>
         <input type="file" id="fileInput" multiple hidden>
         <button class="btn ghost" id="renameBtn">重命名</button>
@@ -91,6 +96,51 @@
               <div class="persona-fallback-actions">
                 <button class="btn primary" id="personaRetryBtn" type="button">重试连接</button>
                 <button class="btn" id="personaFallbackDiagBtn" type="button">打开节点诊断</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="browser-view" id="browserView" aria-label="远程浏览器" hidden>
+        <div class="bar browser-bar">
+          <button class="icon-btn" id="browserBarSideBtn" title="侧栏 (Alt+B)" aria-label="切换侧栏"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+          <span class="dot browser-state" id="browserViewDot" data-state="idle"></span>
+          <span class="bar-name">浏览器</span>
+          <span class="bar-status" id="browserViewMeta">检查中…</span>
+          <form class="browser-url-form" id="browserUrlForm" hidden>
+            <input type="text" id="browserUrlInput" placeholder="输入网址并在远程浏览器打开…" autocomplete="off" spellcheck="false" aria-label="远程浏览器网址">
+            <button class="btn small-btn" type="submit">打开</button>
+          </form>
+          <span class="spacer"></span>
+          <button class="btn ghost small-btn" id="browserTextBtn" type="button" aria-pressed="false">发文本</button>
+          <button class="btn ghost small-btn" id="browserScaleBtn" type="button" aria-pressed="false">缩放</button>
+          <button class="btn ghost small-btn" id="browserReconnectBtn" type="button">重连</button>
+          <button class="btn ghost small-btn" id="browserRestartChromeBtn" type="button" hidden>重启浏览器</button>
+          <button class="btn danger small-btn" id="browserPowerBtn" type="button" hidden>停止</button>
+          <button class="btn ghost small-btn" id="browserTabBtn" type="button" title="在新标签页打开独立浏览器页面">新标签页</button>
+          <button class="btn small-btn" id="browserBackBtn" type="button" title="返回 CLI 终端">返回终端</button>
+        </div>
+        <div class="browser-text-bar" id="browserTextBar" hidden>
+          <form class="browser-text-form" id="browserTextForm">
+            <input type="text" id="browserTextInput" placeholder="输入中文或长文本，回车发送到远程浏览器当前输入框…" autocomplete="off" aria-label="发送文本">
+            <button class="btn primary small-btn" type="submit">发送</button>
+          </form>
+          <div class="browser-clip">
+            <span class="browser-clip-label">远端剪贴板：</span>
+            <span class="browser-clip-val" id="browserClipPreview">（暂无）</span>
+            <button class="btn ghost small-btn" id="browserClipCopyBtn" type="button" disabled>复制</button>
+          </div>
+          <button class="icon-btn" id="browserTextCloseBtn" type="button" aria-label="收起文本栏">×</button>
+        </div>
+        <div class="browser-stage" id="browserStage">
+          <div class="browser-screen" id="browserScreen"></div>
+          <div class="browser-overlay" id="browserOverlay">
+            <div class="browser-card">
+              <h2 id="browserOverlayTitle">正在检查远程浏览器…</h2>
+              <p id="browserOverlayDesc">正在读取本地桌面端状态。</p>
+              <div class="browser-card-actions">
+                <button class="btn primary" id="browserOverlayPrimaryBtn" type="button" hidden>启动并连接</button>
+                <button class="btn" id="browserOverlayRefreshBtn" type="button">刷新状态</button>
               </div>
             </div>
           </div>
@@ -462,6 +512,6 @@
   <script src="vendor/addon-unicode11.js"></script>
   <script src="vendor/addon-clipboard.js"></script>
   <script src="vendor/addon-web-links.js"></script>
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=13"></script>
 </body>
 </html>

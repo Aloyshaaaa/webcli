@@ -13,7 +13,7 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-**webcli** 是一个轻量级、自托管、零前端构建的浏览器终端工作台：用于在 Linux 开发机或容器上持久运行 **Claude Code**、**Codex**、**Antigravity** 和普通 Shell，并内置 **文件浏览器**、**PDF 编译器**、**本地三栏 Overleaf LaTeX IDE（支持双向 SyncTeX）** 以及 **Pod / GPFS 持久盘实时资源监控**。
+**webcli** 是一个轻量级、自托管、零前端构建的浏览器终端工作台：用于在 Linux 开发机或容器上持久运行 **Claude Code**、**Codex**、**Antigravity** 和普通 Shell，并内置 **文件浏览器**、**PDF 编译器**、**本地三栏 Overleaf LaTeX IDE（支持双向 SyncTeX）**、**远程浏览器（noVNC）** 以及 **Pod / GPFS 持久盘实时资源监控**。
 
 ---
 
@@ -24,6 +24,7 @@
 | **多 Agent 终端** | 持久化托管 **Claude Code** / **Codex** / **Antigravity** / **Shell**，一键恢复历史对话 |
 | **文件与 PDF 编译** | 截图粘贴上传、终端路径直达、内置文件浏览器、LaTeX / Markdown / HTML 流式编译 PDF |
 | **本地 Overleaf** | 三栏 LaTeX IDE + PDF.js 连续预览 + **双向 SyncTeX**，直读本地文件（无需 Docker / MongoDB） |
+| **远程浏览器（noVNC）** | 直连本地 VNC socket 或回环端口，支持内嵌/新标签页、URL 直达、中文发送与按需启停 |
 | **资源与 GPFS 监控** | 实时 Pod CPU/内存、会话进程归因，以及 GPFS 吞吐、延迟探针与 D 状态过载告警 |
 
 ---
@@ -64,10 +65,15 @@
 - **三栏本地 Overleaf（`/overleaf.html`）**：项目文件树 + 章节大纲 + CodeMirror 5（`\cite{}` / `\ref{}` 补全）+ PDF.js 多页预览。
 - **双向 SyncTeX & 冲突保护**：「源码 → PDF」高亮定位、双击 PDF 反向跳回源码行；兼容终端 Agent 外部修改并自动防覆盖。
 
+### 远程浏览器（noVNC）
+- **单端口直连**：通过 `/ws/browser` 直接桥接本地 VNC Unix socket 或回环 TCP 端口，无需额开端口或重复输入桌面密码。
+- **内嵌与独立标签页**：支持 `Alt+W` 在工作台内与终端秒切不断线，也可打开独立的 `/browser.html` 标签页。
+- **实用增强**：支持输入网址直达、发送中文/长文本、查看远端剪贴板、切换等比缩放与自适应分辨率、重启浏览器及按需停止释放内存。
+
 ### 监控与零构建架构
 - **Pod / GPFS 监控**：实时 cgroup CPU/内存走势与进程归因，以及 GPFS 吞吐/IOPS、4 KiB 写+fsync 延迟探针与内核 D 状态阻塞告警。
 - **可选 Persona 代理**：宿主机装有 Persona 时，内置 `/persona-app/`（HTTP + WS）反向代理与节点/herdr 诊断面板。
-- **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端本地打包 `xterm.js 6` / `CodeMirror 5` / `PDF.js 4`，离线及 `/proxy/<port>/` 子路径开箱即用。
+- **零前端构建**：后端仅依赖 Python 标准库 + `tornado`，前端本地打包 `xterm.js 6` / `CodeMirror 5` / `PDF.js 4` / `noVNC 1.7`，离线及 `/proxy/<port>/` 子路径开箱即用。
 
 ---
 
@@ -145,6 +151,10 @@ WEBCLI_REMOTE_DIR="~/webcli" \
 | `WEBCLI_CHROME_BIN` | 自动探测 | 自定义 Chromium / Chrome 路径（用于 MD / HTML 转 PDF） |
 | `WEBCLI_STATE` | `./state.json` | 服务端持久化状态文件路径 |
 | `WEBCLI_UPLOAD_DIR` | `./uploads` | 上传文件与粘贴截图保存目录 |
+| `WEBCLI_BROWSER_SOCK` | 未设置 | 远程浏览器使用的本地 VNC Unix socket 路径或回环 TCP（如 `127.0.0.1:5900`） |
+| `WEBCLI_BROWSER_CMD` | 未设置 | 可选控制脚本（支持 `status \| start \| stop \| restart \| browser-restart`） |
+| `WEBCLI_BROWSER_OPEN_CMD` | 未设置 | 可选打开 URL 命令（网址作为最后一个参数传入） |
+| `WEBCLI_BROWSER_TYPE_CMD` | 未设置 | 可选文本粘贴/输入命令（文本作为最后一个参数传入） |
 
 ---
 
@@ -155,6 +165,7 @@ WEBCLI_REMOTE_DIR="~/webcli" \
 | `Alt + N` | 新建会话 |
 | `Alt + O` | 打开文件浏览器 |
 | `Alt + P` | 打开 PDF 编译器 |
+| `Alt + W` | 打开远程浏览器（配置后显示） |
 | `Alt + 1–9` | 切换当前会话 |
 | `Alt + B` | 显示/隐藏侧栏 |
 | `Ctrl + Shift + C` | 复制选中文本 |
@@ -206,3 +217,4 @@ Playwright 端到端测试（`tests/e2e.py`、`tests/e2e_tools.py`、`tests/e2e_
 - [xterm.js](https://xtermjs.org/)（MIT）
 - [CodeMirror 5](https://codemirror.net/5/)（MIT）
 - [PDF.js](https://mozilla.github.io/pdf.js/)（Apache-2.0）
+- [noVNC](https://novnc.com/)（MPL-2.0）

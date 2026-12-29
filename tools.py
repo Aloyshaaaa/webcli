@@ -29,6 +29,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import browser_desktop  # noqa: E402
 import gpfs_monitor  # noqa: E402
 
 ROOT = os.path.realpath(os.environ.get("WEBCLI_ROOT") or os.path.expanduser("~"))
@@ -1180,6 +1181,41 @@ def action_transcript(req):
     return {"ok": True, "messages": messages}
 
 
+def _browser_call(fn, *args):
+    try:
+        return fn(*args)
+    except browser_desktop.BrowserError as exc:
+        raise ToolError(str(exc)) from None
+
+
+def action_browser_status(req):
+    return _browser_call(browser_desktop.browser_status)
+
+
+def action_browser_start(req):
+    return _browser_call(browser_desktop.browser_control, "start")
+
+
+def action_browser_stop(req):
+    return _browser_call(browser_desktop.browser_control, "stop")
+
+
+def action_browser_restart(req):
+    return _browser_call(browser_desktop.browser_control, "restart")
+
+
+def action_browser_restart_chrome(req):
+    return _browser_call(browser_desktop.browser_control, "browser-restart")
+
+
+def action_browser_open_url(req):
+    return _browser_call(browser_desktop.browser_open_url, req.get("url", ""))
+
+
+def action_browser_type(req):
+    return _browser_call(browser_desktop.browser_type, req.get("text", ""))
+
+
 ACTIONS = {
     "transcript": action_transcript,
     "ls": action_ls,
@@ -1194,6 +1230,13 @@ ACTIONS = {
     "rename": action_rename,
     "delete": action_delete,
     "gpfs": action_gpfs,
+    "browser_status": action_browser_status,
+    "browser_start": action_browser_start,
+    "browser_stop": action_browser_stop,
+    "browser_restart": action_browser_restart,
+    "browser_restart_chrome": action_browser_restart_chrome,
+    "browser_open_url": action_browser_open_url,
+    "browser_type": action_browser_type,
 }
 
 
@@ -1215,6 +1258,9 @@ def emit(obj):
 
 
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "--browser-bridge":
+        browser_desktop.run_pty_rfb_bridge()
+        return
     try:
         if len(sys.argv) < 2:
             raise ToolError("缺少请求参数")
