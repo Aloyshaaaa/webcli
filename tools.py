@@ -1182,9 +1182,9 @@ def action_transcript(req):
     return {"ok": True, "messages": messages}
 
 
-def _browser_call(fn, *args):
+def _browser_call(fn, *args, **kwargs):
     try:
-        return fn(*args)
+        return fn(*args, **kwargs)
     except browser_desktop.BrowserError as exc:
         raise ToolError(str(exc)) from None
 
@@ -1215,6 +1215,30 @@ def action_browser_open_url(req):
 
 def action_browser_type(req):
     return _browser_call(browser_desktop.browser_type, req.get("text", ""))
+
+
+def action_wechat_status(req):
+    return _browser_call(browser_desktop.browser_status, profile="wechat")
+
+
+def action_wechat_start(req):
+    return _browser_call(browser_desktop.browser_control, "start", profile="wechat")
+
+
+def action_wechat_stop(req):
+    return _browser_call(browser_desktop.browser_control, "stop", profile="wechat")
+
+
+def action_wechat_restart(req):
+    return _browser_call(browser_desktop.browser_control, "restart", profile="wechat")
+
+
+def action_wechat_restart_app(req):
+    return _browser_call(browser_desktop.browser_control, "app-restart", profile="wechat")
+
+
+def action_wechat_type(req):
+    return _browser_call(browser_desktop.browser_type, req.get("text", ""), profile="wechat")
 
 
 def action_persona_diagnose(req):
@@ -1258,6 +1282,12 @@ ACTIONS = {
     "browser_restart_chrome": action_browser_restart_chrome,
     "browser_open_url": action_browser_open_url,
     "browser_type": action_browser_type,
+    "wechat_status": action_wechat_status,
+    "wechat_start": action_wechat_start,
+    "wechat_stop": action_wechat_stop,
+    "wechat_restart": action_wechat_restart,
+    "wechat_restart_app": action_wechat_restart_app,
+    "wechat_type": action_wechat_type,
 }
 
 
@@ -1280,7 +1310,10 @@ def emit(obj):
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "--browser-bridge":
-        browser_desktop.run_pty_rfb_bridge()
+        browser_desktop.run_pty_rfb_bridge(profile="browser")
+        return
+    if len(sys.argv) >= 2 and sys.argv[1] == "--wechat-bridge":
+        browser_desktop.run_pty_rfb_bridge(profile="wechat")
         return
     try:
         if len(sys.argv) < 2:

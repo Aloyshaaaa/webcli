@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>微信 · webcli</title>
+  <meta name="theme-color" content="#14161a">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/x-icon" href="favicon.ico" sizes="any">
+  <link rel="stylesheet" href="browser.css?v=1">
+</head>
+<body>
+  <div class="b-app">
+    <header class="b-bar">
+      <a class="b-back" href="./" title="返回 webcli 工作台">
+        <img src="icon.svg" alt="" width="20" height="20">
+        <span>webcli</span>
+      </a>
+      <span class="dot browser-state" id="wechatViewDot" data-state="idle"></span>
+      <span class="b-title">微信</span>
+      <span class="b-meta" id="wechatViewMeta">检查中…</span>
+      <span class="spacer"></span>
+      <button class="btn ghost small-btn" id="wechatTextBtn" type="button" aria-pressed="false">发文本</button>
+      <button class="btn ghost small-btn" id="wechatScaleBtn" type="button" aria-pressed="false">缩放</button>
+      <button class="btn ghost small-btn" id="wechatReconnectBtn" type="button">重连</button>
+      <button class="btn ghost small-btn" id="wechatRestartAppBtn" type="button" hidden>重启微信</button>
+      <button class="btn danger small-btn" id="wechatPowerBtn" type="button" hidden>停止</button>
+      <button class="icon-btn" id="themeBtn" type="button" title="切换主题" aria-label="切换主题">◐</button>
+    </header>
+    <div class="browser-text-bar" id="wechatTextBar" hidden>
+      <form class="browser-text-form" id="wechatTextForm">
+        <input type="text" id="wechatTextInput" placeholder="输入中文或长文本，回车发送到微信当前输入框…" autocomplete="off" aria-label="发送文本">
+        <button class="btn primary small-btn" type="submit">发送</button>
+      </form>
+      <div class="browser-clip">
+        <span class="browser-clip-label">远端剪贴板：</span>
+        <span class="browser-clip-val" id="wechatClipPreview">（暂无）</span>
+        <button class="btn ghost small-btn" id="wechatClipCopyBtn" type="button" disabled>复制</button>
+      </div>
+      <button class="icon-btn" id="wechatTextCloseBtn" type="button" aria-label="收起文本栏">×</button>
+    </div>
+    <main class="browser-stage">
+      <div class="browser-screen" id="wechatScreen"></div>
+      <div class="browser-overlay" id="wechatOverlay">
+        <div class="browser-card">
+          <h2 id="wechatOverlayTitle">正在检查微信桌面…</h2>
+          <p id="wechatOverlayDesc">正在读取本地微信桌面状态。</p>
+          <div class="browser-card-actions">
+            <button class="btn primary" id="wechatOverlayPrimaryBtn" type="button" hidden>启动并连接</button>
+            <button class="btn" id="wechatOverlayRefreshBtn" type="button">刷新状态</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="wechat.js?v=1"></script>
+</body>
+</html>

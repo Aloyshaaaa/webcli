@@ -364,5 +364,178 @@ class ServerBrowserHandlersTest(tornado.testing.AsyncHTTPTestCase):
             ws.close()
 
 
+class WechatProfileTest(tornado.testing.AsyncHTTPTestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="webcli-wechat-test-")
+        self.dir = Path(self.tmp.name)
+        self.sock_path = str(self.dir / "wechat-rfb.sock")
+        self.srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.srv.bind(self.sock_path)
+        self.srv.listen(2)
+        self.stop_evt = threading.Event()
+
+        def echo_loop():
+            self.srv.settimeout(0.2)
+            while not self.stop_evt.is_set():
+                try:
+                    conn, _ = self.srv.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    break
+                try:
+                    conn.sendall(b"RFB 003.008\n")
+                    data = conn.recv(4096)
+                    if data:
+                        conn.sendall(data[::-1])
+                finally:
+                    conn.close()
+
+        self.th = threading.Thread(target=echo_loop, daemon=True)
+        self.th.start()
+
+        self.log_file = self.dir / "ctl.log"
+        self.ctl = self.dir / "wechat-ctl"
+        self.ctl.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            f"log = pathlib.Path({str(self.log_file)!r})\n"
+            "arg = sys.argv[1] if len(sys.argv) > 1 else 'status'\n"
+            "with log.open('a', encoding='utf-8') as f:\n"
+            "    f.write(arg + '\\n')\n"
+            "if arg == 'status':\n"
+            "    print('desktop running 101')\n"
+            "    print('dbus running 102')\n"
+            "    print('wm running 103')\n"
+            "    print('app running 104')\n"
+            "elif arg in ('start', 'stop', 'restart', 'app-restart'):\n"
+            "    print('ok')\n"
+            "else:\n"
+            "    sys.exit(2)\n",
+            encoding="utf-8",
+        )
+        self.ctl.chmod(0o755)
+
+        self.typer = self.dir / "wechat-type"
+        self.typer.write_text(
+            "#!/usr/bin/env python3\n"
+            "import pathlib, sys\n"
+            f"log = pathlib.Path({str(self.log_file)!r})\n"
+            "with log.open('a', encoding='utf-8') as f:\n"
+            "    f.write('type:' + sys.argv[1] + '\\n')\n",
+            encoding="utf-8",
+        )
+        self.typer.chmod(0o755)
+
+        self.env_patch = patch.dict(os.environ, {
+            "WEBCLI_WECHAT_SOCK": self.sock_path,
+            "WEBCLI_WECHAT_CMD": str(self.ctl),
+            "WEBCLI_WECHAT_TYPE_CMD": str(self.typer),
+            "WEBCLI_WECHAT_OPEN_CMD": "/bin/true",
+            "WEBCLI_WECHAT_TITLE": "微信测试",
+        })
+        self.env_patch.start()
+        server.Hub.state = server.State()
+        super().setUp()
+
+    def tearDown(self):
+        super().tearDown()
+        self.env_patch.stop()
+        self.stop_evt.set()
+        try:
+            self.srv.close()
+        except OSError:
+            pass
+        self.th.join(timeout=2)
+        self.tmp.cleanup()
+
+    def get_app(self):
+        return server.make_app()
+
+    def test_wechat_profile_helpers_and_tools_dispatch(self):
+        cfg = browser_desktop.load_config(profile="wechat")
+        self.assertEqual(cfg["profile"], "wechat")
+        self.assertEqual(cfg["open_cmd"], "")
+        self.assertEqual(cfg["title"], "微信测试")
+
+        meta = browser_desktop.browser_meta(profile="wechat")
+        self.assertTrue(meta["enabled"])
+        self.assertEqual(meta["ws_path"], "ws/wechat")
+        self.assertEqual(meta["restart_op"], "app-restart")
+        self.assertFalse(meta["can_open_url"])
+        self.assertTrue(meta["can_type"])
+
+        st = browser_desktop.browser_status(profile="wechat")
+        self.assertTrue(st["sock_ready"])
+        self.assertTrue(st["running"])
+        self.assertTrue(st["app_running"])
+        self.assertEqual(st["components"]["app"], {"running": True, "pid": 104})
+
+        ctl_res = browser_desktop.browser_control("app-restart", profile="wechat")
+        self.assertEqual(ctl_res["action"], "app-restart")
+        type_res = browser_desktop.browser_type("你好微信", profile="wechat")
+        self.assertTrue(type_res["ok"])
+
+        self.assertTrue(tools.dispatch({"action": "wechat_status"})["app_running"])
+        self.assertEqual(tools.dispatch({"action": "wechat_start"})["action"], "start")
+        self.assertEqual(tools.dispatch({"action": "wechat_stop"})["action"], "stop")
+        self.assertEqual(tools.dispatch({"action": "wechat_restart_app"})["action"], "app-restart")
+        self.assertTrue(tools.dispatch({"action": "wechat_type", "text": "测试文本"})["ok"])
+
+        lines = self.log_file.read_text(encoding="utf-8").splitlines()
+        self.assertIn("app-restart", lines)
+        self.assertIn("type:你好微信", lines)
+        self.assertIn("type:测试文本", lines)
+
+    def test_wechat_http_handlers(self):
+        meta = json.loads(self.fetch("/api/meta").body)
+        self.assertTrue(meta["wechat"]["enabled"])
+        self.assertEqual(meta["wechat"]["ws_path"], "ws/wechat")
+        self.assertFalse(meta["wechat"]["can_open_url"])
+
+        st = json.loads(self.fetch("/api/wechat/status").body)
+        self.assertTrue(st["sock_ready"])
+        self.assertTrue(st["app_running"])
+
+        r_restart = self.fetch(
+            "/api/wechat/action",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"action": "app-restart"}),
+        )
+        self.assertEqual(r_restart.code, 200)
+        self.assertEqual(json.loads(r_restart.body)["action"], "app-restart")
+
+        r_type = self.fetch(
+            "/api/wechat/action",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"action": "type", "text": "嗨"}),
+        )
+        self.assertEqual(r_type.code, 200)
+
+        r_open = self.fetch(
+            "/api/wechat/action",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"action": "open_url", "url": "https://example.com"}),
+        )
+        self.assertEqual(r_open.code, 400)
+
+    @tornado.testing.gen_test
+    async def test_ws_wechat_binary_roundtrip(self):
+        url = self.get_url("/ws/wechat").replace("http://", "ws://")
+        ws = await tornado.websocket.websocket_connect(url)
+        try:
+            banner = await ws.read_message()
+            self.assertEqual(banner, b"RFB 003.008\n")
+            payload = bytes(range(256))
+            await ws.write_message(payload, binary=True)
+            echoed = await ws.read_message()
+            self.assertEqual(echoed, payload[::-1])
+        finally:
+            ws.close()
+
+
 if __name__ == "__main__":
     unittest.main()

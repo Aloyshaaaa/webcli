@@ -25,6 +25,7 @@
 | **文件与 PDF 编译** | 截图粘贴上传、终端路径直达、内置文件浏览器、LaTeX / Markdown / HTML 流式编译 PDF |
 | **本地 Overleaf** | 三栏 LaTeX IDE + PDF.js 连续预览 + **双向 SyncTeX**，直读本地文件（无需 Docker / MongoDB） |
 | **远程浏览器（noVNC）** | 直连本地 VNC socket 或回环端口，支持内嵌/新标签页、URL 直达、中文发送与按需启停 |
+| **微信桌面版（noVNC）** | 侧栏与独立 `/wechat.html` 持久托管原生微信客户端（`Alt+V`），支持扫码登录、中文发送与剪贴板同步 |
 | **Persona 代理与失联诊断** | 内置 `/persona-app/` 反向代理、四层失联根因与时间线分析，以及带确认的 Hub Pod 重启 / Link 重连 |
 | **资源与 GPFS 监控** | 实时 Pod CPU/内存、会话进程归因，以及 GPFS 吞吐、延迟探针与 D 状态过载告警 |
 
@@ -70,6 +71,11 @@
 - **单端口直连**：通过 `/ws/browser` 直接桥接本地 VNC Unix socket 或回环 TCP 端口，无需额开端口或重复输入桌面密码。
 - **内嵌与独立标签页**：支持 `Alt+W` 在工作台内与终端秒切不断线，也可打开独立的 `/browser.html` 标签页。
 - **实用增强**：支持输入网址直达、发送中文/长文本、查看远端剪贴板、切换等比缩放与自适应分辨率、重启浏览器及按需停止释放内存。
+
+### 微信桌面版（noVNC）
+- **独立持久化微信**：通过 `/ws/wechat` 桥接专属本地 VNC Unix socket 或回环 TCP 端口，与远程浏览器互不干扰，保持原生微信 Linux 登录态。
+- **侧栏与独立标签页**：通过侧栏「微信」入口或 `Alt+V` 与终端秒切不断线，也可在新标签页打开 `/wechat.html`。
+- **中文发送与按需启停**：内置中文/长文本粘贴栏、远端剪贴板查看复制、等比缩放切换，以及按需启动、重启客户端与停止释放内存（支持零重启 `tools.py` 回退）。
 
 ### Persona 代理与失联诊断
 - **内置反向代理（`/persona-app/`）**：在 `webcli` 内直接代理 Persona Hub 的 HTTP 与 WebSocket 流量（兼容 `/proxy/<port>/` 子路径）。
@@ -160,6 +166,10 @@ WEBCLI_REMOTE_DIR="~/webcli" \
 | `WEBCLI_BROWSER_CMD` | 未设置 | 可选控制脚本（支持 `status \| start \| stop \| restart \| browser-restart`） |
 | `WEBCLI_BROWSER_OPEN_CMD` | 未设置 | 可选打开 URL 命令（网址作为最后一个参数传入） |
 | `WEBCLI_BROWSER_TYPE_CMD` | 未设置 | 可选文本粘贴/输入命令（文本作为最后一个参数传入） |
+| `WEBCLI_WECHAT_SOCK` | 未设置 | 微信桌面版使用的本地 VNC Unix socket 路径或回环 TCP 地址 |
+| `WEBCLI_WECHAT_CMD` | 未设置 | 可选微信控制脚本（支持 `status \| start \| stop \| restart \| app-restart`） |
+| `WEBCLI_WECHAT_TYPE_CMD` | 未设置 | 可选向微信粘贴/输入文本的命令 |
+| `WEBCLI_WECHAT_TITLE` | `微信` | 可选微信桌面视图标题 |
 | `WEBCLI_PERSONA_HOME` | `WEBCLI_HOME` | 存放 `.persona/` 状态与日志的主目录 |
 | `WEBCLI_PERSONA_HUB_URL` | 自动探测 | 显式指定的 Persona Hub HTTP 地址（用于代理与健康检查） |
 | `WEBCLI_PERSONA_HUB_DIR` | 未设置 | 可选的共享 Hub 目录（含 `.instance.lock` 与 `logs/`） |
@@ -177,6 +187,7 @@ WEBCLI_REMOTE_DIR="~/webcli" \
 | `Alt + O` | 打开文件浏览器 |
 | `Alt + P` | 打开 PDF 编译器 |
 | `Alt + W` | 打开远程浏览器（配置后显示） |
+| `Alt + V` | 打开微信桌面版（配置后显示） |
 | `Alt + 1–9` | 切换当前会话 |
 | `Alt + B` | 显示/隐藏侧栏 |
 | `Ctrl + Shift + C` | 复制选中文本 |

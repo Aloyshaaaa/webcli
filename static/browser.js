@@ -1,4 +1,4 @@
-import { createBrowserController } from "./browser-client.js?v=1";
+import { createBrowserController } from "./browser-client.js?v=2";
 
 const $ = (s) => document.querySelector(s);
 const BASE = new URL(".", location.href);

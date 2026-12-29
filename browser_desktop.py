@@ -30,7 +30,25 @@ RFB_READY_MARKER = b"__WEBCLI_RFB_READY__\n"
 RFB_ERR_PREFIX = b"__WEBCLI_RFB_ERR__:"
 BRIDGE_BUF_LIMIT = 4 * 1024 * 1024
 BRIDGE_CHUNK = 65536
-CONTROL_OPS = frozenset({"start", "stop", "restart", "browser-restart"})
+CONTROL_OPS = frozenset({"start", "stop", "restart", "browser-restart", "app-restart"})
+PROFILES = {
+    "browser": {
+        "prefix": "WEBCLI_BROWSER_",
+        "title": "浏览器",
+        "ws_path": "ws/browser",
+        "restart_op": "browser-restart",
+        "app_component": "browser",
+        "allow_open_url": True,
+    },
+    "wechat": {
+        "prefix": "WEBCLI_WECHAT_",
+        "title": "微信",
+        "ws_path": "ws/wechat",
+        "restart_op": "app-restart",
+        "app_component": "app",
+        "allow_open_url": False,
+    },
+}
 CONFIG_KEYS = (
     "WEBCLI_BROWSER_SOCK",
     "WEBCLI_BROWSER_CMD",
@@ -39,6 +57,12 @@ CONFIG_KEYS = (
     "WEBCLI_BROWSER_TITLE",
 )
 _STATUS_LINE_RE = re.compile(r"^(\S+)\s+(running|stopped)(?:\s+(\d+))?\s*$")
+
+
+def _get_profile(profile="browser"):
+    if profile not in PROFILES:
+        raise BrowserError(f"不支持的远程桌面配置：{profile}", 400)
+    return PROFILES[profile]
 
 
 class BrowserError(Exception):
@@ -84,11 +108,20 @@ def _read_dotenv(path=DEFAULT_ENV_FILE):
     return values
 
 
-def load_config(env_file=DEFAULT_ENV_FILE):
-    """Load browser config from os.environ, falling back to ./.env per key."""
+def load_config(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
+    """Load desktop config for a profile from os.environ, falling back to ./.env per key."""
+    prof = _get_profile(profile)
+    prefix = prof["prefix"]
+    keys = (
+        f"{prefix}SOCK",
+        f"{prefix}CMD",
+        f"{prefix}OPEN_CMD",
+        f"{prefix}TYPE_CMD",
+        f"{prefix}TITLE",
+    )
     dotenv = None
     raw = {}
-    for key in CONFIG_KEYS:
+    for key in keys:
         val = os.environ.get(key)
         if val is None or val == "":
             if dotenv is None:
@@ -96,11 +129,12 @@ def load_config(env_file=DEFAULT_ENV_FILE):
             val = dotenv.get(key, "")
         raw[key] = (val or "").strip()
     return {
-        "sock": raw["WEBCLI_BROWSER_SOCK"],
-        "cmd": raw["WEBCLI_BROWSER_CMD"],
-        "open_cmd": raw["WEBCLI_BROWSER_OPEN_CMD"],
-        "type_cmd": raw["WEBCLI_BROWSER_TYPE_CMD"],
-        "title": raw["WEBCLI_BROWSER_TITLE"] or "浏览器",
+        "profile": profile,
+        "sock": raw[f"{prefix}SOCK"],
+        "cmd": raw[f"{prefix}CMD"],
+        "open_cmd": raw[f"{prefix}OPEN_CMD"] if prof["allow_open_url"] else "",
+        "type_cmd": raw[f"{prefix}TYPE_CMD"],
+        "title": raw[f"{prefix}TITLE"] or prof["title"],
     }
 
 
@@ -156,8 +190,9 @@ def parse_rfb_endpoint(raw):
     return ("tcp", host, port)
 
 
-def browser_meta(env_file=DEFAULT_ENV_FILE):
-    cfg = load_config(env_file)
+def browser_meta(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
+    prof = _get_profile(profile)
+    cfg = load_config(env_file, profile=profile)
     enabled = False
     if cfg["sock"]:
         try:
@@ -169,7 +204,9 @@ def browser_meta(env_file=DEFAULT_ENV_FILE):
         enabled = True
     return {
         "enabled": enabled,
-        "ws_path": "ws/browser",
+        "profile": profile,
+        "ws_path": prof["ws_path"],
+        "restart_op": prof["restart_op"],
         "can_control": bool(cfg["cmd"]),
         "can_open_url": bool(cfg["open_cmd"]),
         "can_type": bool(cfg["type_cmd"]),
@@ -221,8 +258,10 @@ def _tail_text(stdout, stderr, limit=240):
     return tail[:limit] if tail else ""
 
 
-def browser_status(env_file=DEFAULT_ENV_FILE):
-    cfg = load_config(env_file)
+def browser_status(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
+    prof = _get_profile(profile)
+    cfg = load_config(env_file, profile=profile)
+    label = prof["title"]
     endpoint = None
     endpoint_error = None
     if cfg["sock"]:
@@ -248,26 +287,30 @@ def browser_status(env_file=DEFAULT_ENV_FILE):
             )
             components = _parse_components(proc.stdout)
         except FileNotFoundError:
-            status_error = status_error or "未找到远程浏览器控制命令"
+            status_error = status_error or f"未找到远程{label}控制命令"
         except subprocess.TimeoutExpired:
-            status_error = status_error or "查询远程浏览器状态超时"
+            status_error = status_error or f"查询远程{label}状态超时"
         except (OSError, ValueError) as exc:
-            status_error = status_error or f"查询远程浏览器状态失败：{exc}"
+            status_error = status_error or f"查询远程{label}状态失败：{exc}"
 
     if components:
         desktop_running = components.get("desktop", {}).get("running", sock_ready)
         running = bool(sock_ready and desktop_running) if endpoint is not None else bool(desktop_running)
-        browser_running = components.get("browser", {}).get("running", sock_ready)
+        app_comp = components.get(prof["app_component"]) or components.get("app") or components.get("browser")
+        app_running = app_comp.get("running", sock_ready) if app_comp else sock_ready
     else:
         running = bool(sock_ready)
-        browser_running = bool(sock_ready)
+        app_running = bool(sock_ready)
 
     out = {
         "ok": True,
+        "profile": profile,
         "enabled": enabled,
         "running": running,
         "sock_ready": bool(sock_ready),
-        "browser_running": bool(browser_running),
+        "browser_running": bool(app_running),
+        "app_running": bool(app_running),
+        "restart_op": prof["restart_op"],
         "can_control": bool(cfg["cmd"]),
         "can_open_url": bool(cfg["open_cmd"]),
         "can_type": bool(cfg["type_cmd"]),
@@ -279,12 +322,14 @@ def browser_status(env_file=DEFAULT_ENV_FILE):
     return out
 
 
-def browser_control(op, env_file=DEFAULT_ENV_FILE):
+def browser_control(op, env_file=DEFAULT_ENV_FILE, *, profile="browser"):
     if op not in CONTROL_OPS:
         raise BrowserError(f"不支持的操作：{op}", 400)
-    cfg = load_config(env_file)
+    prof = _get_profile(profile)
+    cfg = load_config(env_file, profile=profile)
+    label = prof["title"]
     if not cfg["cmd"]:
-        raise BrowserError("未配置远程浏览器控制命令 (WEBCLI_BROWSER_CMD)", 503)
+        raise BrowserError(f"未配置远程{label}控制命令 ({prof['prefix']}CMD)", 503)
     try:
         argv = shlex.split(cfg["cmd"]) + [op]
         proc = subprocess.run(
@@ -296,20 +341,20 @@ def browser_control(op, env_file=DEFAULT_ENV_FILE):
             start_new_session=True,
         )
     except FileNotFoundError:
-        raise BrowserError("未找到远程浏览器控制命令", 503) from None
+        raise BrowserError(f"未找到远程{label}控制命令", 503) from None
     except subprocess.TimeoutExpired:
-        raise BrowserError(f"远程浏览器 {op} 超时", 504) from None
+        raise BrowserError(f"远程{label} {op} 超时", 504) from None
     except (OSError, ValueError) as exc:
-        raise BrowserError(f"无法执行远程浏览器 {op}：{exc}", 502) from None
+        raise BrowserError(f"无法执行远程{label} {op}：{exc}", 502) from None
 
     if proc.returncode != 0:
         tail = _tail_text(proc.stdout, proc.stderr)
         if op == "stop" and ("stopped" in tail.lower() or "not running" in tail.lower()):
             pass
         else:
-            raise BrowserError(tail or f"远程浏览器 {op} 失败 (exit {proc.returncode})", 502)
+            raise BrowserError(tail or f"远程{label} {op} 失败 (exit {proc.returncode})", 502)
 
-    st = browser_status(env_file)
+    st = browser_status(env_file, profile=profile)
     st["action"] = op
     return st
 
@@ -368,16 +413,18 @@ def browser_open_url(raw_url, env_file=DEFAULT_ENV_FILE):
     return {"ok": True, "url": url}
 
 
-def browser_type(text, env_file=DEFAULT_ENV_FILE):
+def browser_type(text, env_file=DEFAULT_ENV_FILE, *, profile="browser"):
     if not isinstance(text, str) or not text:
         raise BrowserError("请输入要发送的文本", 400)
     if len(text) > 8000:
         raise BrowserError("发送文本最多 8000 字", 400)
     if "\x00" in text or re.search(r"[\ud800-\udfff]", text):
         raise BrowserError("文本包含无效字符", 400)
-    cfg = load_config(env_file)
+    prof = _get_profile(profile)
+    cfg = load_config(env_file, profile=profile)
+    label = prof["title"]
     if not cfg["type_cmd"]:
-        raise BrowserError("未配置远程浏览器文本输入命令 (WEBCLI_BROWSER_TYPE_CMD)", 503)
+        raise BrowserError(f"未配置远程{label}文本输入命令 ({prof['prefix']}TYPE_CMD)", 503)
     try:
         argv = shlex.split(cfg["type_cmd"]) + [text]
         proc = subprocess.run(
@@ -389,7 +436,7 @@ def browser_type(text, env_file=DEFAULT_ENV_FILE):
             start_new_session=True,
         )
     except FileNotFoundError:
-        raise BrowserError("未找到远程浏览器文本输入命令", 503) from None
+        raise BrowserError(f"未找到远程{label}文本输入命令", 503) from None
     except subprocess.TimeoutExpired:
         raise BrowserError("发送文本超时", 504) from None
     except (OSError, ValueError) as exc:
@@ -425,7 +472,7 @@ def _connect_endpoint_blocking(endpoint, timeout=5.0):
     return sock
 
 
-def run_pty_rfb_bridge(env_file=DEFAULT_ENV_FILE):
+def run_pty_rfb_bridge(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
     """Bridge raw 8-bit binary RFB traffic between PTY stdin/stdout and the local VNC endpoint."""
     signal.signal(signal.SIGWINCH, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
@@ -457,7 +504,7 @@ def run_pty_rfb_bridge(env_file=DEFAULT_ENV_FILE):
         pass
 
     try:
-        cfg = load_config(env_file)
+        cfg = load_config(env_file, profile=profile)
         endpoint = parse_rfb_endpoint(cfg["sock"])
         sock = _connect_endpoint_blocking(endpoint, timeout=5.0)
     except BrowserError as exc:

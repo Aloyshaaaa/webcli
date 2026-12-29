@@ -11,7 +11,7 @@ const state = {
   meta: null,
   sessions: [],
   active: localStorage.getItem("webcli.active") || null,
-  view: "term", // "term" | "persona" | "browser"
+  view: "term", // "term" | "persona" | "browser" | "wechat"
   terms: new Map(), // id -> {term, fit, ws, el, opened}
 };
 
@@ -466,12 +466,15 @@ $("#search").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.ta
 function renderBar() {
   const inPersona = state.view === "persona";
   const inBrowser = state.view === "browser";
-  const inOverlay = inPersona || inBrowser;
+  const inWechat = state.view === "wechat";
+  const inOverlay = inPersona || inBrowser || inWechat;
   $("#personaView").hidden = !inPersona;
   $("#browserView").hidden = !inBrowser;
+  $("#wechatView").hidden = !inWechat;
   $("#terms").hidden = inOverlay;
   $("#personaBtn").setAttribute("aria-pressed", String(inPersona));
   $("#browserSideEntry").setAttribute("aria-pressed", String(inBrowser));
+  $("#wechatSideEntry").setAttribute("aria-pressed", String(inWechat));
   if (inPersona) {
     $("#bar").hidden = true;
     $("#welcome").hidden = true;
@@ -482,6 +485,12 @@ function renderBar() {
     $("#bar").hidden = true;
     $("#welcome").hidden = true;
     document.title = "浏览器 · webcli";
+    return;
+  }
+  if (inWechat) {
+    $("#bar").hidden = true;
+    $("#welcome").hidden = true;
+    document.title = "微信 · webcli";
     return;
   }
   const s = byId(state.active);
@@ -636,7 +645,7 @@ function makeTerm(id) {
       return false;
     }
     if (e.ctrlKey && e.shiftKey && e.code === "KeyV") return false; // browser paste event handles it
-    if (e.altKey && !e.ctrlKey && (/^Digit[1-9]$/.test(e.code) || ["KeyN", "KeyB", "KeyO", "KeyP"].includes(e.code))) return false;
+    if (e.altKey && !e.ctrlKey && (/^Digit[1-9]$/.test(e.code) || ["KeyN", "KeyB", "KeyO", "KeyP", "KeyW", "KeyV"].includes(e.code))) return false;
     return true;
   });
 
@@ -953,12 +962,14 @@ $("#welcomeSideBtn").onclick = toggleSide;
 // ---------- global shortcuts ----------
 document.addEventListener("keydown", (e) => {
   if (state.view === "browser" && $("#browserScreen").contains(document.activeElement)) return;
+  if (state.view === "wechat" && $("#wechatScreen").contains(document.activeElement)) return;
   if (!e.altKey || e.ctrlKey || e.metaKey || transcriptDlg.open || dlg.open || $("#monDlg").open || $("#personaDlg").open || $("#filesDlg").open || $("#pdfDlg").open) return;
   if (e.code === "KeyN") { e.preventDefault(); openNew(byId(state.active)?.kind || "claude"); }
   else if (e.code === "KeyB") { e.preventDefault(); toggleSide(); }
   else if (e.code === "KeyO") { e.preventDefault(); openFiles(); }
   else if (e.code === "KeyP") { e.preventDefault(); openPdf(); }
   else if (e.code === "KeyW" && !$("#browserSideEntry").hidden) { e.preventDefault(); openBrowserView(); }
+  else if (e.code === "KeyV" && !$("#wechatSideEntry").hidden) { e.preventDefault(); openWechatView(); }
   else if (/^Digit[1-9]$/.test(e.code)) {
     const s = state.order[Number(e.code.slice(5)) - 1];
     if (s) { e.preventDefault(); select(s.id); }
@@ -967,7 +978,7 @@ document.addEventListener("keydown", (e) => {
 
 // font size: Ctrl + = / - (stored per browser)
 document.addEventListener("keydown", (e) => {
-  if (state.view === "browser") return;
+  if (state.view === "browser" || state.view === "wechat") return;
   if (!e.ctrlKey || e.shiftKey || !["Equal", "Minus"].includes(e.code)) return;
   e.preventDefault();
   const size = Math.min(22, Math.max(10, (Number(localStorage.getItem("webcli.fontSize")) || 13) + (e.code === "Equal" ? 1 : -1)));
@@ -3594,7 +3605,7 @@ function setBrowserSideDot(key) {
 async function ensureBrowserCtl() {
   if (browserCtl) return browserCtl;
   if (!browserModPromise) {
-    browserModPromise = import(new URL("browser-client.js?v=1", BASE).href);
+    browserModPromise = import(new URL("browser-client.js?v=2", BASE).href);
   }
   const mod = await browserModPromise;
   browserCtl = mod.createBrowserController({
@@ -3698,7 +3709,127 @@ $("#browserBackBtn").onclick = closeBrowserView;
 $("#browserTabBtn").onclick = () => {
   window.open(new URL("browser.html", BASE), "_blank", "noopener");
 };
-window.addEventListener("pagehide", () => { browserCtl?.destroy(); });
+
+// ---------- WeChat Desktop (noVNC) ----------
+let wechatCtl = null;
+
+function setWechatEntriesVisible(visible) {
+  $("#wechatSideEntry").hidden = !visible;
+  $("#wechatBtn").hidden = !visible;
+}
+
+function setWechatSideDot(key) {
+  const dot = $("#wechatSideDot");
+  if (dot) dot.dataset.state = key || "idle";
+}
+
+async function ensureWechatCtl() {
+  if (wechatCtl) return wechatCtl;
+  if (!browserModPromise) {
+    browserModPromise = import(new URL("browser-client.js?v=2", BASE).href);
+  }
+  const mod = await browserModPromise;
+  wechatCtl = mod.createBrowserController({
+    kind: "wechat",
+    els: {
+      screen: $("#wechatScreen"),
+      overlay: $("#wechatOverlay"),
+      overlayTitle: $("#wechatOverlayTitle"),
+      overlayDesc: $("#wechatOverlayDesc"),
+      overlayPrimaryBtn: $("#wechatOverlayPrimaryBtn"),
+      overlayRefreshBtn: $("#wechatOverlayRefreshBtn"),
+      statusDot: $("#wechatViewDot"),
+      statusMeta: $("#wechatViewMeta"),
+      textBtn: $("#wechatTextBtn"),
+      textBar: $("#wechatTextBar"),
+      textForm: $("#wechatTextForm"),
+      textInput: $("#wechatTextInput"),
+      textCloseBtn: $("#wechatTextCloseBtn"),
+      clipPreview: $("#wechatClipPreview"),
+      clipCopyBtn: $("#wechatClipCopyBtn"),
+      scaleBtn: $("#wechatScaleBtn"),
+      reconnectBtn: $("#wechatReconnectBtn"),
+      restartChromeBtn: $("#wechatRestartAppBtn"),
+      powerBtn: $("#wechatPowerBtn"),
+    },
+    base: BASE,
+    wsBase: WS_BASE,
+    getMeta: () => state.meta,
+    runTool,
+    activeToolIds,
+    toast,
+    copyText,
+    onStatusChange: (key) => setWechatSideDot(key),
+  });
+  return wechatCtl;
+}
+
+async function openWechatView() {
+  state.view = "wechat";
+  $("#app").classList.remove("side-open");
+  renderTree();
+  renderBar();
+  try {
+    const ctl = await ensureWechatCtl();
+    await ctl.open({ autoConnect: true });
+  } catch (err) {
+    $("#wechatOverlay").hidden = false;
+    $("#wechatOverlayTitle").textContent = "加载微信桌面模块失败";
+    $("#wechatOverlayDesc").textContent = err.message || String(err);
+    $("#wechatOverlayPrimaryBtn").hidden = true;
+    setWechatSideDot("error");
+    $("#wechatViewDot").dataset.state = "error";
+    $("#wechatViewMeta").textContent = "加载失败";
+  }
+}
+
+function closeWechatView() {
+  if (state.view !== "wechat") return;
+  state.view = "term";
+  renderTree();
+  renderBar();
+  const t = state.terms.get(state.active);
+  if (t) {
+    safeFit(t);
+    t.term.focus();
+  }
+}
+
+async function probeWechatAvailability() {
+  if (state.meta?.wechat) {
+    setWechatEntriesVisible(!!state.meta.wechat.enabled);
+    if (state.meta.wechat.enabled) {
+      fetch(new URL("api/wechat/status", BASE), { cache: "no-store" })
+        .then((r) => r.json())
+        .then((st) => {
+          if (st?.ok) setWechatSideDot(st.sock_ready ? "connected" : "idle");
+        })
+        .catch(() => {});
+    }
+    return;
+  }
+  // Zero-restart fallback: probe via tools.py when backend PID has not restarted yet.
+  try {
+    const { data } = await runTool({ action: "wechat_status" }, { label: "wechat_probe" });
+    if (data?.ok && data.enabled) {
+      state.wechatMeta = data;
+      setWechatEntriesVisible(true);
+      setWechatSideDot(data.sock_ready ? "connected" : "idle");
+      if (state.view === "wechat") openWechatView();
+    }
+  } catch (_) {
+    // wechat integration not configured
+  }
+}
+
+$("#wechatSideEntry").onclick = () => openWechatView();
+$("#wechatBtn").onclick = () => openWechatView();
+$("#wechatBarSideBtn").onclick = toggleSide;
+$("#wechatBackBtn").onclick = closeWechatView;
+$("#wechatTabBtn").onclick = () => {
+  window.open(new URL("wechat.html", BASE), "_blank", "noopener");
+};
+window.addEventListener("pagehide", () => { browserCtl?.destroy(); wechatCtl?.destroy(); });
 
 // ---------- boot ----------
 (async () => {
@@ -3708,6 +3839,7 @@ window.addEventListener("pagehide", () => { browserCtl?.destroy(); });
     $("#host").textContent = state.meta.host;
     $("#personaBtn").hidden = !state.meta.persona;
     if (state.meta.browser?.enabled) setBrowserEntriesVisible(true);
+    if (state.meta.wechat?.enabled) setWechatEntriesVisible(true);
   } catch (e) {
     toast("连不上后端：" + e.message);
     state.meta = { recent: [], kinds: {}, root: "" };
@@ -3717,9 +3849,12 @@ window.addEventListener("pagehide", () => { browserCtl?.destroy(); });
     openPersonaView();
   } else if (initView === "browser" || location.hash === "#browser") {
     openBrowserView();
+  } else if (initView === "wechat" || location.hash === "#wechat") {
+    openWechatView();
   }
   connectEvents();
   loadHistory();
   probeBrowserAvailability();
+  probeWechatAvailability();
   setTimeout(() => { if (!state.gpfsNative && !document.hidden) pollGpfsFallback({ probe: "full" }); }, 1500);
 })();

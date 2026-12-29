@@ -582,7 +582,8 @@ class MetaHandler(JsonHandler):
             "persona_diag": True,
             "persona_web": True,
             "persona_web_path": "persona-app/",
-            "browser": browser_desktop.browser_meta(),
+            "browser": browser_desktop.browser_meta(profile="browser"),
+            "wechat": browser_desktop.browser_meta(profile="wechat"),
         })
 
 
@@ -1652,20 +1653,26 @@ class StaticHandler(tornado.web.StaticFileHandler):
 
 
 class BrowserStatusHandler(JsonHandler):
+    def initialize(self, profile="browser"):
+        self.profile = profile
+
     def prepare(self):
         if not ipaddress.ip_address(self.request.remote_ip).is_loopback:
             raise tornado.web.HTTPError(403)
 
     async def get(self):
         try:
-            result = await asyncio.to_thread(browser_desktop.browser_status)
+            result = await asyncio.to_thread(browser_desktop.browser_status, profile=self.profile)
             self.reply(result)
         except browser_desktop.BrowserError as e:
             self.reply({"ok": False, "error": str(e)}, e.status)
 
 
 class BrowserActionHandler(JsonHandler):
-    lock = asyncio.Semaphore(1)
+    locks = {"browser": asyncio.Semaphore(1), "wechat": asyncio.Semaphore(1)}
+
+    def initialize(self, profile="browser"):
+        self.profile = profile
 
     def prepare(self):
         if not ipaddress.ip_address(self.request.remote_ip).is_loopback:
@@ -1674,18 +1681,20 @@ class BrowserActionHandler(JsonHandler):
     async def post(self):
         b = self.body()
         if not isinstance(b, dict):
-            return self.reply({"ok": False, "error": "无效的浏览器请求"}, 400)
+            return self.reply({"ok": False, "error": "无效的远程桌面请求"}, 400)
         action = b.get("action")
+        profile = self.profile
         if action in browser_desktop.CONTROL_OPS:
-            fn = lambda: browser_desktop.browser_control(action)
-        elif action == "open_url":
+            fn = lambda: browser_desktop.browser_control(action, profile=profile)
+        elif action == "open_url" and profile == "browser":
             fn = lambda: browser_desktop.browser_open_url(b.get("url", ""))
         elif action == "type":
-            fn = lambda: browser_desktop.browser_type(b.get("text", ""))
+            fn = lambda: browser_desktop.browser_type(b.get("text", ""), profile=profile)
         else:
-            return self.reply({"ok": False, "error": f"不支持的浏览器操作：{action}"}, 400)
+            return self.reply({"ok": False, "error": f"不支持的操作：{action}"}, 400)
         try:
-            async with self.lock:
+            lock = self.locks.setdefault(profile, asyncio.Semaphore(1))
+            async with lock:
                 result = await asyncio.to_thread(fn)
             self.reply(result)
         except browser_desktop.BrowserError as e:
@@ -1694,6 +1703,9 @@ class BrowserActionHandler(JsonHandler):
 
 class BrowserWsHandler(SocketBase):
     """Direct loopback/Unix RFB WebSocket bridge for noVNC."""
+
+    def initialize(self, profile="browser"):
+        self.profile = profile
 
     def get_compression_options(self):
         return None  # VNC encodings are already compressed
@@ -1706,7 +1718,7 @@ class BrowserWsHandler(SocketBase):
         self._pump_task = None
         self._closed = False
         try:
-            cfg = browser_desktop.load_config()
+            cfg = browser_desktop.load_config(profile=self.profile)
             endpoint = browser_desktop.parse_rfb_endpoint(cfg["sock"])
             if endpoint[0] == "unix":
                 self._reader, self._writer = await asyncio.wait_for(
@@ -1804,13 +1816,16 @@ def make_app():
         (r"/persona-app", PersonaAppRedirectHandler),
         tornado.routing.Rule(PersonaWsMatcher(), PersonaWsProxyHandler),
         (r"/persona-app(?P<rest>/.*)", PersonaHttpProxyHandler),
-        (r"/api/browser/status", BrowserStatusHandler),
-        (r"/api/browser/action", BrowserActionHandler),
+        (r"/api/browser/status", BrowserStatusHandler, {"profile": "browser"}),
+        (r"/api/browser/action", BrowserActionHandler, {"profile": "browser"}),
+        (r"/api/wechat/status", BrowserStatusHandler, {"profile": "wechat"}),
+        (r"/api/wechat/action", BrowserActionHandler, {"profile": "wechat"}),
         (r"/api/fold", FoldHandler),
         (r"/api/file", FileHandler),
         (r"/ws/events", EventsSocket),
         (r"/ws/term/([0-9a-f]{8})", TermSocket),
-        (r"/ws/browser", BrowserWsHandler),
+        (r"/ws/browser", BrowserWsHandler, {"profile": "browser"}),
+        (r"/ws/wechat", BrowserWsHandler, {"profile": "wechat"}),
         (r"/(.*)", StaticHandler, {"path": static, "default_filename": "index.html"}),
     ], websocket_ping_interval=25, compress_response=True)
 

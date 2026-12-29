@@ -5,6 +5,71 @@
 import RFB from "./vendor/novnc/core/rfb.js";
 
 export const BRIDGE_SESSION_NAME = "__webcli_tool_browser_bridge";
+export const WECHAT_BRIDGE_SESSION_NAME = "__webcli_tool_wechat_bridge";
+const DESKTOP_PROFILES = {
+  browser: {
+    metaKey: "browser",
+    apiBase: "api/browser",
+    toolPrefix: "browser",
+    restartOp: "browser-restart",
+    restartToolAction: "browser_restart_chrome",
+    bridgeFlag: "--browser-bridge",
+    bridgeSessionName: BRIDGE_SESSION_NAME,
+    resizePrefKey: "webcli.browser.resize",
+    label: "远程浏览器",
+    appLabel: "浏览器",
+    notConfiguredDesc: "请在 .env 中配置 WEBCLI_BROWSER_SOCK（以及可选的 WEBCLI_BROWSER_CMD / WEBCLI_BROWSER_OPEN_CMD / WEBCLI_BROWSER_TYPE_CMD）。",
+    bgRunningDesc: "点击连接即可接管桌面画面，无需输入密码。",
+    connectBtn: "连接浏览器",
+    stoppedTitle: "远程桌面未运行",
+    stoppedDesc: "点击「启动并连接」按需拉起远程桌面和 Chromium 浏览器（不用时可停止以释放内存）。",
+    startingTitle: "正在启动远程桌面和浏览器…",
+    stopConfirm: "确认停止远程桌面和浏览器？未保存的网页状态可能会丢失。",
+    restartToast: "正在重启远程浏览器…",
+    restartDoneToast: "远程浏览器已重启",
+    restartFailPrefix: "重启浏览器失败：",
+    textSentToast: "文本已发送到远程浏览器",
+    clipHintToast: "已写入远端剪贴板，请在远程画面中按 Ctrl+V",
+    needConnectToast: "请先连接远程浏览器",
+    disconnectCleanDesc: "桌面会话仍在后台保留，点击重连即可继续使用。",
+    disconnectErrDesc: "无法保持与桌面端的连接，请确认远程桌面是否仍在运行。",
+    connectingTitle: "正在连接远程浏览器…",
+    connectFailTitle: "连接远程浏览器失败",
+    startFailTitle: "启动远程浏览器失败",
+    statusFailTitle: "无法查询远程浏览器状态",
+  },
+  wechat: {
+    metaKey: "wechat",
+    apiBase: "api/wechat",
+    toolPrefix: "wechat",
+    restartOp: "app-restart",
+    restartToolAction: "wechat_restart_app",
+    bridgeFlag: "--wechat-bridge",
+    bridgeSessionName: WECHAT_BRIDGE_SESSION_NAME,
+    resizePrefKey: "webcli.wechat.resize",
+    label: "微信",
+    appLabel: "微信客户端",
+    notConfiguredDesc: "请在 .env 中配置 WEBCLI_WECHAT_SOCK（以及可选的 WEBCLI_WECHAT_CMD / WEBCLI_WECHAT_TYPE_CMD）。",
+    bgRunningDesc: "点击连接即可接管微信桌面画面，无需输入密码。",
+    connectBtn: "连接微信",
+    stoppedTitle: "微信桌面未运行",
+    stoppedDesc: "点击「启动并连接」按需拉起独立桌面与微信客户端，扫码登录并保持会话（不用时可停止以释放内存）。",
+    startingTitle: "正在启动微信桌面和客户端…",
+    stopConfirm: "确认停止微信桌面？登录态会保留在持久化目录中，但未发送的草稿可能会丢失。",
+    restartToast: "正在重启微信客户端…",
+    restartDoneToast: "微信客户端已重启",
+    restartFailPrefix: "重启微信失败：",
+    textSentToast: "文本已发送到微信输入框",
+    clipHintToast: "已写入微信剪贴板，请在微信输入框按 Ctrl+V",
+    needConnectToast: "请先连接微信桌面",
+    disconnectCleanDesc: "微信客户端仍在后台保持登录，点击重连即可继续使用。",
+    disconnectErrDesc: "无法保持与微信桌面的连接，请确认微信桌面是否仍在运行。",
+    connectingTitle: "正在连接微信桌面…",
+    connectFailTitle: "连接微信桌面失败",
+    startFailTitle: "启动微信桌面失败",
+    statusFailTitle: "无法查询微信桌面状态",
+  },
+};
 const TOOL_PREFIX = "__webcli_tool_";
 const TOOL_RES_START = "__WEBCLI_RES__";
 const TOOL_RES_END = "__END__";
@@ -170,7 +235,7 @@ export async function standaloneRunTool(req, { base, wsBase, getMeta, activeTool
  * running `python3 -I tools.py --browser-bridge`.
  */
 export class RfbTermChannel {
-  constructor({ base, wsBase, getMeta, activeToolIds }) {
+  constructor({ base, wsBase, getMeta, activeToolIds, bridgeFlag = "--browser-bridge", bridgeSessionName = BRIDGE_SESSION_NAME }) {
     this.binaryType = "arraybuffer";
     this.protocol = "";
     this.readyState = WebSocket.CONNECTING;
@@ -183,6 +248,8 @@ export class RfbTermChannel {
     this._wsBase = wsBase;
     this._getMeta = getMeta;
     this._activeToolIds = activeToolIds || null;
+    this._bridgeFlag = bridgeFlag;
+    this._bridgeSessionName = bridgeSessionName;
     this._ws = null;
     this._sid = null;
     this._deleted = false;
@@ -201,7 +268,7 @@ export class RfbTermChannel {
       const safeCwd = meta.recent?.[0] || root;
       const toolsPath = meta.tools_path || (root ? `${root}/webcli/tools.py` : "tools.py");
       const envPrefix = root ? `WEBCLI_ROOT=${shQuote(root)} ` : "";
-      const cmd = `${envPrefix}exec python3 -I ${shQuote(toolsPath)} --browser-bridge`;
+      const cmd = `${envPrefix}exec python3 -I ${shQuote(toolsPath)} ${this._bridgeFlag}`;
 
       const res = await fetch(new URL("api/sessions", this._base), {
         method: "POST",
@@ -210,7 +277,7 @@ export class RfbTermChannel {
           kind: "shell",
           cwd: safeCwd,
           args: `-c ${shQuote(cmd)}`,
-          name: BRIDGE_SESSION_NAME,
+          name: this._bridgeSessionName,
         }),
       });
       const sess = await res.json().catch(() => ({}));
@@ -363,6 +430,7 @@ export class RfbTermChannel {
 
 export function createBrowserController(opts) {
   const {
+    kind = "browser",
     els,
     base,
     wsBase,
@@ -374,8 +442,10 @@ export function createBrowserController(opts) {
     onStatusChange = () => {},
   } = opts;
 
+  const prof = DESKTOP_PROFILES[kind] || DESKTOP_PROFILES.browser;
   const runTool = injectedRunTool || ((req, extra) => standaloneRunTool(req, { base, wsBase, getMeta, activeToolIds, ...extra }));
-  const isNative = () => !!getMeta()?.browser?.ws_path;
+  const profileMeta = () => getMeta()?.[prof.metaKey];
+  const isNative = () => !!profileMeta()?.ws_path;
 
   let rfb = null;
   let connected = false;
@@ -383,7 +453,7 @@ export function createBrowserController(opts) {
   let busy = false;
   let status = null;
   let remoteClip = "";
-  let resizeSession = loadBoolPref("webcli.browser.resize", false);
+  let resizeSession = loadBoolPref(prof.resizePrefKey, false);
   let lastOverlayAction = null;
   let lastChannelError = "";
   let desktopName = "";
@@ -409,9 +479,9 @@ export function createBrowserController(opts) {
   syncScaleBtn();
 
   const syncControls = () => {
-    const canControl = !!(status?.can_control ?? getMeta()?.browser?.can_control);
-    const canOpenUrl = !!(status?.can_open_url ?? getMeta()?.browser?.can_open_url);
-    const canType = !!(status?.can_type ?? getMeta()?.browser?.can_type);
+    const canControl = !!(status?.can_control ?? profileMeta()?.can_control);
+    const canOpenUrl = !!(status?.can_open_url ?? profileMeta()?.can_open_url);
+    const canType = !!(status?.can_type ?? profileMeta()?.can_type);
     const running = !!status?.sock_ready;
 
     if (els.urlForm) els.urlForm.hidden = !canOpenUrl;
@@ -430,8 +500,8 @@ export function createBrowserController(opts) {
     if (els.textBtn) {
       els.textBtn.disabled = !canType && !connected;
       els.textBtn.title = canType
-        ? "发送中文/文本到远程浏览器，或查看远端剪贴板"
-        : "通过剪贴板发送文本到远程浏览器，或查看远端剪贴板";
+        ? `发送中文/文本到${prof.label}，或查看远端剪贴板`
+        : `通过剪贴板发送文本到${prof.label}，或查看远端剪贴板`;
     }
     if (els.overlayPrimaryBtn) els.overlayPrimaryBtn.disabled = busy;
     if (els.overlayRefreshBtn) els.overlayRefreshBtn.disabled = busy;
@@ -456,19 +526,19 @@ export function createBrowserController(opts) {
 
   async function fetchStatus() {
     if (isNative()) {
-      const res = await fetch(new URL("api/browser/status", base), { cache: "no-store" });
+      const res = await fetch(new URL(`${prof.apiBase}/status`, base), { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
     }
-    const { data } = await runTool({ action: "browser_status" }, { label: "browser_status" });
-    if (!data.ok) throw new Error(data.error || "查询远程浏览器状态失败");
+    const { data } = await runTool({ action: `${prof.toolPrefix}_status` }, { label: `${prof.toolPrefix}_status` });
+    if (!data.ok) throw new Error(data.error || `查询${prof.label}状态失败`);
     return data;
   }
 
   async function callAction(action, payload = {}) {
     if (isNative()) {
-      const res = await fetch(new URL("api/browser/action", base), {
+      const res = await fetch(new URL(`${prof.apiBase}/action`, base), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, ...payload }),
@@ -478,12 +548,12 @@ export function createBrowserController(opts) {
       return data;
     }
     const map = {
-      start: "browser_start",
-      stop: "browser_stop",
-      restart: "browser_restart",
-      "browser-restart": "browser_restart_chrome",
+      start: `${prof.toolPrefix}_start`,
+      stop: `${prof.toolPrefix}_stop`,
+      restart: `${prof.toolPrefix}_restart`,
+      [prof.restartOp]: prof.restartToolAction,
       open_url: "browser_open_url",
-      type: "browser_type",
+      type: `${prof.toolPrefix}_type`,
     };
     const { data } = await runTool({ action: map[action], ...payload }, { label: map[action] });
     if (!data.ok) throw new Error(data.error || `操作 ${action} 失败`);
@@ -507,15 +577,22 @@ export function createBrowserController(opts) {
     lastChannelError = "";
     connecting = true;
     showOverlay({
-      title: "正在连接远程浏览器…",
+      title: prof.connectingTitle,
       desc: isNative() ? "正在建立直连 RFB WebSocket 通道。" : "正在通过零重启 PTY 桥接连接本地桌面。",
       stateKey: "connecting",
       badge: "连接中…",
     });
 
     const target = isNative()
-      ? wsBase + getMeta().browser.ws_path
-      : new RfbTermChannel({ base, wsBase, getMeta, activeToolIds });
+      ? wsBase + profileMeta().ws_path
+      : new RfbTermChannel({
+        base,
+        wsBase,
+        getMeta,
+        activeToolIds,
+        bridgeFlag: prof.bridgeFlag,
+        bridgeSessionName: prof.bridgeSessionName,
+      });
 
     if (!isNative()) {
       target.onerror = (err) => {
@@ -551,8 +628,8 @@ export function createBrowserController(opts) {
         if (els.screen) els.screen.replaceChildren();
         if (destroyed) return;
         showOverlay({
-          title: clean ? "已断开远程浏览器" : "远程浏览器连接中断",
-          desc: lastChannelError || (clean ? "桌面会话仍在后台保留，点击重连即可继续使用。" : "无法保持与桌面端的连接，请确认远程桌面是否仍在运行。"),
+          title: clean ? `已断开${prof.label}` : `${prof.label}连接中断`,
+          desc: lastChannelError || (clean ? prof.disconnectCleanDesc : prof.disconnectErrDesc),
           primaryLabel: "重新连接",
           primaryAction: () => connect(),
           stateKey: clean ? "idle" : "error",
@@ -590,7 +667,7 @@ export function createBrowserController(opts) {
       connected = false;
       rfb = null;
       showOverlay({
-        title: "连接远程浏览器失败",
+        title: prof.connectFailTitle,
         desc: err.message || "初始化 noVNC 客户端失败。",
         primaryLabel: "重试连接",
         primaryAction: () => connect(),
@@ -609,8 +686,8 @@ export function createBrowserController(opts) {
       if (!st.enabled) {
         disconnect();
         showOverlay({
-          title: "未配置远程浏览器",
-          desc: "请在 .env 中配置 WEBCLI_BROWSER_SOCK（以及可选的 WEBCLI_BROWSER_CMD / WEBCLI_BROWSER_OPEN_CMD / WEBCLI_BROWSER_TYPE_CMD）。",
+          title: `未配置${prof.label}`,
+          desc: prof.notConfiguredDesc,
           stateKey: "idle",
           badge: "未配置",
         });
@@ -625,9 +702,9 @@ export function createBrowserController(opts) {
           connect();
         } else {
           showOverlay({
-            title: "远程浏览器已在后台运行",
-            desc: "点击连接即可接管桌面画面，无需输入密码。",
-            primaryLabel: "连接浏览器",
+            title: `${prof.label}已在后台运行`,
+            desc: prof.bgRunningDesc,
+            primaryLabel: prof.connectBtn,
             primaryAction: () => connect(),
             stateKey: "idle",
             badge: "可连接",
@@ -636,9 +713,9 @@ export function createBrowserController(opts) {
       } else {
         disconnect();
         showOverlay({
-          title: "远程桌面未运行",
+          title: prof.stoppedTitle,
           desc: st.can_control
-            ? "点击「启动并连接」按需拉起远程桌面和 Chromium 浏览器（不用时可停止以释放内存）。"
+            ? prof.stoppedDesc
             : (st.error || "本地 VNC socket 不存在，请先启动远程桌面服务。"),
           primaryLabel: st.can_control ? "启动并连接" : "",
           primaryAction: st.can_control ? () => startAndConnect() : null,
@@ -652,7 +729,7 @@ export function createBrowserController(opts) {
         toast("状态刷新失败：" + err.message);
       } else {
         showOverlay({
-          title: "无法查询远程浏览器状态",
+          title: prof.statusFailTitle,
           desc: err.message || "请求失败，请稍后重试。",
           primaryLabel: "重试",
           primaryAction: () => refreshStatus({ autoConnect }),
@@ -677,7 +754,7 @@ export function createBrowserController(opts) {
     if (busy) return;
     busy = true;
     showOverlay({
-      title: "正在启动远程桌面和浏览器…",
+      title: prof.startingTitle,
       desc: "首次启动大约需要 3–10 秒，请稍候。",
       stateKey: "connecting",
       badge: "启动中…",
@@ -694,7 +771,7 @@ export function createBrowserController(opts) {
     } catch (err) {
       busy = false;
       showOverlay({
-        title: "启动远程浏览器失败",
+        title: prof.startFailTitle,
         desc: err.message || "启动失败，请检查桌面控制脚本日志。",
         primaryLabel: "重试启动",
         primaryAction: () => startAndConnect(),
@@ -709,21 +786,21 @@ export function createBrowserController(opts) {
 
   async function stopDesktop() {
     if (busy) return;
-    if (!confirm("确认停止远程桌面和浏览器？未保存的网页状态可能会丢失。")) return;
+    if (!confirm(prof.stopConfirm)) return;
     busy = true;
     syncControls();
     disconnect();
     showOverlay({
-      title: "正在停止远程桌面…",
-      desc: "正在释放 Chromium 与虚拟桌面占用的内存。",
+      title: `正在停止${prof.label}桌面…`,
+      desc: `正在释放${prof.appLabel}与虚拟桌面占用的内存。`,
       stateKey: "connecting",
       badge: "停止中…",
     });
     try {
       status = await callAction("stop");
-      toast("远程桌面已停止");
+      toast(`${prof.label}桌面已停止`);
       showOverlay({
-        title: "远程桌面已停止",
+        title: `${prof.label}桌面已停止`,
         desc: "点击「启动并连接」可随时重新拉起。",
         primaryLabel: "启动并连接",
         primaryAction: () => startAndConnect(),
@@ -743,10 +820,10 @@ export function createBrowserController(opts) {
     if (busy) return;
     busy = true;
     syncControls();
-    toast("正在重启远程浏览器…");
+    toast(prof.restartToast);
     try {
-      status = await callAction("browser-restart");
-      toast("远程浏览器已重启");
+      status = await callAction(prof.restartOp);
+      toast(prof.restartDoneToast);
       if (!connected && status.sock_ready) {
         busy = false;
         syncControls();
@@ -757,7 +834,7 @@ export function createBrowserController(opts) {
         try { rfb.focus(); } catch (_) {}
       }
     } catch (err) {
-      toast("重启浏览器失败：" + err.message);
+      toast(prof.restartFailPrefix + err.message);
     } finally {
       busy = false;
       syncControls();
@@ -793,12 +870,12 @@ export function createBrowserController(opts) {
   async function sendText(rawText) {
     const text = rawText ?? "";
     if (!text) return;
-    const canType = !!(status?.can_type ?? getMeta()?.browser?.can_type);
+    const canType = !!(status?.can_type ?? profileMeta()?.can_type);
     if (canType) {
       try {
         await callAction("type", { text });
         if (els.textInput) els.textInput.value = "";
-        toast("文本已发送到远程浏览器");
+        toast(prof.textSentToast);
         if (rfb) {
           try { rfb.focus(); } catch (_) {}
         }
@@ -811,19 +888,19 @@ export function createBrowserController(opts) {
       try {
         rfb.clipboardPasteFrom(text);
         if (els.textInput) els.textInput.value = "";
-        toast("已写入远端剪贴板，请在远程画面中按 Ctrl+V");
+        toast(prof.clipHintToast);
         rfb.focus();
       } catch (err) {
         toast("发送失败：" + err.message);
       }
     } else {
-      toast("请先连接远程浏览器");
+      toast(prof.needConnectToast);
     }
   }
 
   function toggleScaleMode() {
     resizeSession = !resizeSession;
-    try { localStorage.setItem("webcli.browser.resize", JSON.stringify(resizeSession)); } catch (_) {}
+    try { localStorage.setItem(prof.resizePrefKey, JSON.stringify(resizeSession)); } catch (_) {}
     if (rfb) rfb.resizeSession = resizeSession;
     syncScaleBtn();
     toast(resizeSession ? "已开启自适应窗口分辨率" : "已切回等比缩放（保留远端固定分辨率）");

@@ -25,6 +25,7 @@
 | **Files & PDF Compiler** | Clipboard screenshot upload, clickable terminal paths, file browser, and streaming LaTeX / MD / HTML → PDF |
 | **Local Overleaf IDE** | Three-pane LaTeX editor + live PDF.js viewer + bidirectional **SyncTeX** (no Docker or MongoDB) |
 | **Remote Browser (noVNC)** | Built-in or standalone remote desktop/Chromium view over local VNC socket with URL open, text paste & on-demand start/stop |
+| **WeChat Desktop (noVNC)** | Persistent native Linux WeChat side panel (`Alt+V`) & standalone `/wechat.html` with Chinese text paste & clipboard sync |
 | **Persona Diagnostics & Recovery** | Embedded `/persona-app/` proxy, 4-layer outage/disconnection root-cause analysis, timeline & gated Hub Pod restart / Link reconnect |
 | **Resource & GPFS Monitor** | Live cgroup CPU/RAM, per-session process attribution, and GPFS IOPS, latency & D-state overload alerts |
 
@@ -70,6 +71,11 @@
 - **Single-port remote Chromium** — Connects directly to a local VNC Unix socket or loopback TCP endpoint (`/ws/browser`) with no separate port or password prompt.
 - **Embedded or standalone tab** — Switch smoothly between terminals and the remote browser (`Alt+W`), or pop it out to `/browser.html`.
 - **Practical controls** — Open URLs directly, send CJK/long text, inspect remote clipboard, toggle viewport scaling vs. dynamic resize, restart Chromium, or stop the desktop to free memory.
+
+### WeChat Desktop (noVNC)
+- **Isolated persistent WeChat** — Connects over `/ws/wechat` to a dedicated local VNC Unix socket or loopback TCP endpoint so native WeChat Linux stays logged in separately from the remote browser.
+- **Sidebar & standalone access** — Toggle WeChat alongside terminals via the sidebar entry or `Alt+V`, or pop it out to `/wechat.html`.
+- **Chinese paste & lifecycle controls** — Includes a CJK/long-text paste bar, remote clipboard preview/copy, scaling mode toggle, and on-demand start, restart client, or stop to free memory (with zero-restart `tools.py` fallback).
 
 ### Persona Proxy & Outage Diagnostics
 - **Embedded reverse proxy (`/persona-app/`)** — Proxies HTTP and WebSocket traffic to your Persona Hub directly inside `webcli` (works seamlessly behind `/proxy/<port>/`).
@@ -160,6 +166,10 @@ All settings are optional and can be placed in a local `.env` file (automaticall
 | `WEBCLI_BROWSER_CMD` | unset | Optional control script supporting `status \| start \| stop \| restart \| browser-restart` |
 | `WEBCLI_BROWSER_OPEN_CMD` | unset | Optional command that opens a URL passed as its final argument |
 | `WEBCLI_BROWSER_TYPE_CMD` | unset | Optional command that pastes/types text passed as its final argument |
+| `WEBCLI_WECHAT_SOCK` | unset | Local VNC Unix socket path or loopback TCP endpoint for WeChat Desktop |
+| `WEBCLI_WECHAT_CMD` | unset | Optional WeChat control script supporting `status \| start \| stop \| restart \| app-restart` |
+| `WEBCLI_WECHAT_TYPE_CMD` | unset | Optional command that pastes/types text into WeChat |
+| `WEBCLI_WECHAT_TITLE` | `微信` | Optional display title for the WeChat Desktop view |
 | `WEBCLI_PERSONA_HOME` | `WEBCLI_HOME` | Home directory containing `.persona/` state and logs |
 | `WEBCLI_PERSONA_HUB_URL` | auto-detect | Explicit Persona Hub HTTP base URL for proxy and health probes |
 | `WEBCLI_PERSONA_HUB_DIR` | unset | Optional shared Hub directory with `.instance.lock` and `logs/` |
@@ -177,6 +187,7 @@ All settings are optional and can be placed in a local `.env` file (automaticall
 | `Alt + O` | Open File Browser |
 | `Alt + P` | Open PDF Compiler |
 | `Alt + W` | Open Remote Browser (when configured) |
+| `Alt + V` | Open WeChat Desktop (when configured) |
 | `Alt + 1–9` | Switch between active sessions |
 | `Alt + B` | Toggle sidebar |
 | `Ctrl + Shift + C` | Copy selection |
