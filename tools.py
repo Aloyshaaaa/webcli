@@ -18,6 +18,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1248,6 +1249,166 @@ def action_persona_diagnose(req):
         raise ToolError(str(exc)) from None
 
 
+_PERSONA_SESSION_RE = re.compile(r"persona-[A-Za-z0-9._-]{1,64}")
+_PERSONA_PANE_RE = re.compile(r"w[A-Za-z0-9_-]{1,32}:p\d{1,6}")
+_BROADCAST_CTRL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
+def _resolve_persona_home():
+    val = os.environ.get("WEBCLI_PERSONA_HOME") or ""
+    if not val:
+        val = browser_desktop._read_dotenv().get("WEBCLI_PERSONA_HOME", "")
+    return (val or HOME).strip()
+
+
+def _validate_broadcast_text(text):
+    if not isinstance(text, str) or not text.strip():
+        raise ToolError("请输入要广播的提醒内容")
+    if len(text) > 4000:
+        raise ToolError("广播内容最多 4000 字")
+    if re.search(r"[\ud800-\udfff]", text) or _BROADCAST_CTRL_RE.search(text):
+        raise ToolError("广播内容包含无效或终端控制字符")
+    return re.sub(r"\s*\r?\n\s*", " ", text).strip()
+
+
+def _persona_herdr_run(herdr_bin, persona_home, session, socket_path, args, timeout=4):
+    bin_dir = os.path.dirname(herdr_bin)
+    env = {
+        "HOME": persona_home,
+        "XDG_CONFIG_HOME": os.path.join(persona_home, ".config"),
+        "PATH": f"{bin_dir}:{persona_home}/bin:{os.defpath}",
+        "LANG": "C.UTF-8",
+        "HERDR_SOCKET": socket_path,
+    }
+    proc = subprocess.run(
+        [herdr_bin, "--session", session, *args],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    data = json.loads(proc.stdout or proc.stderr or "{}")
+    if not isinstance(data, dict):
+        raise ValueError("invalid herdr json")
+    return proc.returncode, data
+
+
+def action_persona_broadcast(req):
+    clean = _validate_broadcast_text(req.get("text"))
+    targets = req.get("targets")
+    if not isinstance(targets, list) or not targets:
+        raise ToolError("请选择至少一个 Persona Agent")
+    if len(targets) > 64:
+        raise ToolError("单次最多广播 64 个 Persona Agent")
+
+    persona_home = _resolve_persona_home()
+    herdr_bin = os.path.join(persona_home, ".persona", "bin", "herdr")
+    if not (os.path.isfile(herdr_bin) and os.access(herdr_bin, os.X_OK)):
+        herdr_bin = shutil.which("herdr") or ""
+    if not herdr_bin:
+        raise ToolError("未找到 herdr 命令")
+
+    sockets = {}
+    pattern = os.path.join(persona_home, ".config/herdr/sessions/persona-*/herdr.sock")
+    for path in sorted(glob.glob(pattern)):
+        sess = os.path.basename(os.path.dirname(path))
+        try:
+            if _PERSONA_SESSION_RE.fullmatch(sess) and stat.S_ISSOCK(os.stat(path).st_mode):
+                sockets[sess] = path
+        except OSError:
+            pass
+
+    prompt_text = (" " + clean) if clean.startswith("-") else clean
+    snapshots = {}
+    results = []
+    sent = 0
+    failed = 0
+
+    for t in targets:
+        if not isinstance(t, dict):
+            failed += 1
+            results.append({"ok": False, "source": "persona", "error": "无效目标"})
+            continue
+        sess = str(t.get("session") or "")
+        pane = str(t.get("pane_id") or "")
+        term_id = t.get("terminal_id")
+        agent = t.get("agent")
+        entry = {"source": "persona", "session": sess, "pane_id": pane, "agent": agent or ""}
+
+        if not _PERSONA_SESSION_RE.fullmatch(sess) or not _PERSONA_PANE_RE.fullmatch(pane):
+            failed += 1
+            results.append({**entry, "ok": False, "error": "无效的 herdr 目标"})
+            continue
+        sock_path = sockets.get(sess)
+        if not sock_path:
+            failed += 1
+            results.append({**entry, "ok": False, "error": "herdr 会话已离线"})
+            continue
+
+        if sess not in snapshots:
+            try:
+                rc, snap_data = _persona_herdr_run(herdr_bin, persona_home, sess, sock_path, ["api", "snapshot"], timeout=4)
+                if rc != 0 or snap_data.get("error"):
+                    snapshots[sess] = None
+                else:
+                    agents = snap_data.get("result", {}).get("snapshot", {}).get("agents")
+                    snapshots[sess] = agents if isinstance(agents, list) else None
+            except (OSError, ValueError, subprocess.TimeoutExpired):
+                snapshots[sess] = None
+
+        agents = snapshots.get(sess)
+        if agents is None:
+            failed += 1
+            results.append({**entry, "ok": False, "error": "无法读取 herdr 会话快照"})
+            continue
+
+        item = next((a for a in agents if isinstance(a, dict) and a.get("pane_id") == pane), None)
+        if (
+            item is None
+            or not isinstance(term_id, str)
+            or item.get("terminal_id") != term_id
+            or item.get("agent") != agent
+        ):
+            failed += 1
+            results.append({**entry, "ok": False, "error": "Agent 已变更或离开，请刷新列表"})
+            continue
+
+        status = item.get("agent_status") or "unknown"
+        entry["status"] = status
+        if status == "blocked":
+            failed += 1
+            results.append({**entry, "ok": False, "error": "Agent 正在等待确认，已跳过"})
+            continue
+
+        try:
+            rc, resp = _persona_herdr_run(
+                herdr_bin, persona_home, sess, sock_path,
+                ["agent", "prompt", pane, prompt_text],
+                timeout=6,
+            )
+            err = resp.get("error")
+            if isinstance(err, dict):
+                code = err.get("code")
+                msg = "Agent 正在等待确认，已跳过" if code == "agent_blocked" else (err.get("message") or code or "提交失败")
+                failed += 1
+                results.append({**entry, "ok": False, "error": str(msg)})
+            elif err or rc != 0 or not isinstance(resp.get("result"), dict):
+                failed += 1
+                results.append({**entry, "ok": False, "error": "herdr 提交失败，请刷新确认"})
+            else:
+                sent += 1
+                results.append({**entry, "ok": True})
+        except subprocess.TimeoutExpired:
+            failed += 1
+            results.append({**entry, "ok": False, "error": "提交超时"})
+        except (OSError, ValueError):
+            failed += 1
+            results.append({**entry, "ok": False, "error": "herdr 返回异常"})
+
+    return {"ok": True, "sent": sent, "failed": failed, "results": results}
+
+
 def action_persona_hub_action(req):
     try:
         return persona_diag.hub_action(
@@ -1274,6 +1435,7 @@ ACTIONS = {
     "delete": action_delete,
     "gpfs": action_gpfs,
     "persona_diagnose": action_persona_diagnose,
+    "persona_broadcast": action_persona_broadcast,
     "persona_hub_action": action_persona_hub_action,
     "browser_status": action_browser_status,
     "browser_start": action_browser_start,

@@ -645,7 +645,8 @@ function makeTerm(id) {
       return false;
     }
     if (e.ctrlKey && e.shiftKey && e.code === "KeyV") return false; // browser paste event handles it
-    if (e.altKey && !e.ctrlKey && (/^Digit[1-9]$/.test(e.code) || ["KeyN", "KeyB", "KeyO", "KeyP", "KeyW", "KeyV"].includes(e.code))) return false;
+    if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyG") return false;
+    if (e.altKey && !e.ctrlKey && (/^Digit[1-9]$/.test(e.code) || ["KeyN", "KeyB", "KeyO", "KeyP", "KeyG", "KeyW", "KeyV"].includes(e.code))) return false;
     return true;
   });
 
@@ -963,11 +964,15 @@ $("#welcomeSideBtn").onclick = toggleSide;
 document.addEventListener("keydown", (e) => {
   if (state.view === "browser" && $("#browserScreen").contains(document.activeElement)) return;
   if (state.view === "wechat" && $("#wechatScreen").contains(document.activeElement)) return;
-  if (!e.altKey || e.ctrlKey || e.metaKey || transcriptDlg.open || dlg.open || $("#monDlg").open || $("#personaDlg").open || $("#filesDlg").open || $("#pdfDlg").open) return;
+  const anyModal = transcriptDlg.open || dlg.open || $("#monDlg").open || $("#broadcastDlg").open || $("#personaDlg").open || $("#filesDlg").open || $("#pdfDlg").open;
+  if (anyModal) return;
+  if (e.ctrlKey && e.shiftKey && !e.altKey && !e.metaKey && e.code === "KeyG") { e.preventDefault(); openBroadcast(); return; }
+  if (!e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.code === "KeyN") { e.preventDefault(); openNew(byId(state.active)?.kind || "claude"); }
   else if (e.code === "KeyB") { e.preventDefault(); toggleSide(); }
   else if (e.code === "KeyO") { e.preventDefault(); openFiles(); }
   else if (e.code === "KeyP") { e.preventDefault(); openPdf(); }
+  else if (e.code === "KeyG") { e.preventDefault(); openBroadcast(); }
   else if (e.code === "KeyW" && !$("#browserSideEntry").hidden) { e.preventDefault(); openBrowserView(); }
   else if (e.code === "KeyV" && !$("#wechatSideEntry").hidden) { e.preventDefault(); openWechatView(); }
   else if (/^Digit[1-9]$/.test(e.code)) {
@@ -1026,14 +1031,31 @@ function setMeter(meter, pct, overrideLevel) {
 
 function updateLoadChip() {
   const chip = $("#loadChip");
+  const bChip = $("#broadcastChip");
+  const sBtn = $("#sideBroadcastBtn");
+  const pBtn = $("#personaBroadcastBtn");
   const hot = [];
+  const warn = [];
+  let alertLevel = "";
   const m = state.stats;
   if (m && m.cpu?.used != null) {
     const c = m.cpu, mem = m.mem;
     const cpuPct = (c.used / c.limit) * 100;
     const memPct = mem.limit ? (mem.used / mem.limit) * 100 : 0;
-    if (level(cpuPct) === "crit" || (c.throttled || 0) > 20) hot.push(`CPU ${c.used.toFixed(1)}/${+c.limit.toFixed(1)} 核`);
-    if (level(memPct) === "crit") hot.push(`内存 ${fmtGiB(mem.used)}/${fmtGiB(mem.limit)} GiB`);
+    if (level(cpuPct) === "crit" || (c.throttled || 0) > 20) {
+      hot.push(`CPU ${c.used.toFixed(1)}/${+c.limit.toFixed(1)} 核`);
+      alertLevel = "crit";
+    } else if (cpuPct >= 75) {
+      warn.push(`CPU ${cpuPct.toFixed(0)}%`);
+      if (!alertLevel) alertLevel = "warn";
+    }
+    if (level(memPct) === "crit") {
+      hot.push(`内存 ${fmtGiB(mem.used)}/${fmtGiB(mem.limit)} GiB`);
+      alertLevel = "crit";
+    } else if (memPct >= 75) {
+      warn.push(`内存 ${fmtGiB(mem.used)}/${fmtGiB(mem.limit)} GiB`);
+      if (!alertLevel) alertLevel = "warn";
+    }
   }
   const g = state.gpfs;
   if (g && g.overload?.level === "crit") {
@@ -1044,6 +1066,22 @@ function updateLoadChip() {
   chip.hidden = !hot.length;
   chip.textContent = hot.length ? `⚠ ${hot.join("，")}，终端会变卡` : "";
   chip.title = "开发机资源或持久盘 GPFS 负载过高，点开查看详情";
+
+  const showBroadcast = !!alertLevel;
+  const brief = (hot.filter((x) => !x.startsWith("GPFS"))[0] || warn[0] || "负载偏高");
+  for (const b of [bChip, pBtn]) {
+    if (!b) continue;
+    b.hidden = !showBroadcast;
+    if (showBroadcast) b.dataset.level = alertLevel;
+  }
+  if (sBtn) {
+    sBtn.hidden = !showBroadcast;
+    if (showBroadcast) {
+      sBtn.dataset.level = alertLevel;
+      sBtn.textContent = `⚠ ${brief} · 一键广播降载`;
+    }
+  }
+  if ($("#broadcastDlg")?.open) updateBroadcastStatsPill();
 }
 
 function updateMonTooltip() {
@@ -3829,9 +3867,357 @@ $("#wechatBackBtn").onclick = closeWechatView;
 $("#wechatTabBtn").onclick = () => {
   window.open(new URL("wechat.html", BASE), "_blank", "noopener");
 };
+
+// ---------- One-Click Resource Broadcast ----------
+const broadcastDlg = $("#broadcastDlg");
+const broadcastState = { targets: [], selected: new Set(), preset: "balanced", busy: false, loading: false };
+const BROADCAST_STATE_LABEL = {
+  working: "运行中", running: "运行中", idle: "空闲", done: "已完成", blocked: "等待确认", unknown: "未知",
+};
+
+function currentResourceSummary() {
+  const m = state.stats;
+  if (!m || m.cpu?.used == null) return { cpuPct: 0, memPct: 0, throttled: 0, text: "当前开发机负载偏高", pill: "读取中…", lv: "ok" };
+  const c = m.cpu, mem = m.mem;
+  const cpuPct = c.limit ? (c.used / c.limit) * 100 : 0;
+  const memPct = mem.limit ? (mem.used / mem.limit) * 100 : 0;
+  const throttled = c.throttled || 0;
+  const lv = (cpuPct >= 90 || memPct >= 90 || throttled > 20) ? "crit" : ((cpuPct >= 70 || memPct >= 70) ? "warn" : "ok");
+  const cpuTxt = `${c.used.toFixed(1)}/${+c.limit.toFixed(1)} 核 (${cpuPct.toFixed(0)}%)`;
+  const memTxt = `${fmtGiB(mem.used)}/${fmtGiB(mem.limit)} GiB (${memPct.toFixed(0)}%)`;
+  const thrTxt = throttled > 5 ? `，限流 ${throttled.toFixed(0)}%` : "";
+  return {
+    cpuPct,
+    memPct,
+    throttled,
+    lv,
+    pill: `CPU ${cpuPct.toFixed(0)}% · 内存 ${fmtGiB(mem.used)}/${fmtGiB(mem.limit)} GiB`,
+    text: `当前开发机 CPU ${cpuTxt}、内存 ${memTxt}${thrTxt}`,
+  };
+}
+
+function buildBroadcastPreset(preset) {
+  const r = currentResourceSummary();
+  if (preset === "mem") {
+    return `[资源紧急提醒] ${r.text}，接近 OOM。请立即停止高内存任务/多余并发与多余浏览器实例，清理不再使用的子进程，检查 /sys/fs/cgroup/memory.current，暂缓大编译或批量脚本，待内存回落后再串行继续。`;
+  }
+  if (preset === "cpu") {
+    return `[资源提醒] ${r.text}，CPU 已严重打满。请立即降低并发（改为串行或最多 1–2 个 worker/线程，避免 -j$(nproc) / pytest -n auto），检查是否有失控子进程需要停止，避免触发卡顿或 OOM。`;
+  }
+  return `[资源提醒] ${r.text}。请立即控制并发（默认最多 1–2 线程/worker，不要用 -j$(nproc) 或 pytest -n auto），先查看 /sys/fs/cgroup/memory.current 与 memory.max，清理闲置子进程或多余无头浏览器，重任务串行执行以防 OOM。`;
+}
+
+function updateBroadcastStatsPill() {
+  const pill = $("#broadcastStatsPill");
+  if (!pill) return;
+  const r = currentResourceSummary();
+  pill.textContent = r.pill;
+  pill.dataset.level = r.lv;
+}
+
+function syncBroadcastPresetBtns() {
+  document.querySelectorAll("#broadcastPresets [data-preset]").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.preset === broadcastState.preset);
+  });
+}
+
+function computeSessionUsage() {
+  const usage = new Map();
+  const top = state.stats?.top || [];
+  for (const p of top) {
+    if (!p.session) continue;
+    const prev = usage.get(p.session) || { cpu: 0, rss: 0 };
+    prev.cpu += p.cpu || 0;
+    prev.rss += p.rss || 0;
+    usage.set(p.session, prev);
+  }
+  return usage;
+}
+
+function applyBroadcastSelection(mode) {
+  const next = new Set();
+  for (const t of broadcastState.targets) {
+    if (t.disabled) continue;
+    if (mode === "none") continue;
+    if (mode === "recommended") {
+      if (t.source === "webcli" || ["working", "running", "idle"].includes(t.status)) next.add(t.key);
+    } else if (mode === "working") {
+      if (t.source === "webcli" || ["working", "running"].includes(t.status)) next.add(t.key);
+    } else if (mode === "all") {
+      next.add(t.key);
+    }
+  }
+  broadcastState.selected = next;
+  renderBroadcastTargets();
+}
+
+function renderBroadcastTargets() {
+  const box = $("#broadcastTargets");
+  const countEl = $("#broadcastSelCount");
+  const sendBtn = $("#broadcastSendBtn");
+  const sel = broadcastState.selected;
+  if (!broadcastState.targets.length) {
+    box.replaceChildren(el("p", "broadcast-empty", broadcastState.loading ? "正在读取在线 Agent…" : "暂无可广播的在线 Agent（claude / codex / agy）。"));
+    countEl.textContent = "已选 0";
+    sendBtn.disabled = true;
+    return;
+  }
+  const usage = computeSessionUsage();
+  const groups = [
+    ["webcli 会话", broadcastState.targets.filter((t) => t.source === "webcli")],
+    ["Persona Agent (herdr)", broadcastState.targets.filter((t) => t.source === "persona")],
+  ];
+  const nodes = [];
+  for (const [heading, items] of groups) {
+    if (!items.length) continue;
+    nodes.push(el("div", "broadcast-group-h", `${heading} (${items.length})`));
+    for (const t of items) {
+      const row = el("label", "broadcast-item" + (t.disabled ? " disabled" : ""));
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = sel.has(t.key);
+      cb.disabled = t.disabled || broadcastState.busy;
+      cb.onchange = () => {
+        if (cb.checked) sel.add(t.key);
+        else sel.delete(t.key);
+        countEl.textContent = `已选 ${sel.size}`;
+        sendBtn.disabled = broadcastState.busy || sel.size === 0;
+      };
+      const kindBadge = el("span", "broadcast-badge", KIND_LABEL[t.agent] || t.agent || "agent");
+      const title = el("span", "broadcast-title", t.title);
+      title.title = t.title;
+      row.append(cb, kindBadge, title);
+      if (t.source === "webcli") {
+        const u = usage.get(t.id);
+        if (u && (u.cpu >= 15 || u.rss >= 512 * 1024 * 1024)) {
+          const hot = el("span", "broadcast-badge hot", `${u.cpu.toFixed(0)}% · ${fmtMiB(u.rss)}`);
+          row.append(hot);
+        }
+      }
+      const stBadge = el("span", "broadcast-badge", BROADCAST_STATE_LABEL[t.status] || t.status || "在线");
+      stBadge.dataset.state = t.status || "";
+      row.append(stBadge);
+      nodes.push(row);
+    }
+  }
+  box.replaceChildren(...nodes);
+  countEl.textContent = `已选 ${sel.size}`;
+  sendBtn.disabled = broadcastState.busy || sel.size === 0;
+}
+
+async function refreshBroadcastTargets({ preserveSelection = false } = {}) {
+  broadcastState.loading = true;
+  if (!preserveSelection) renderBroadcastTargets();
+  const prevSel = new Set(broadcastState.selected);
+  const targets = [];
+  for (const s of state.sessions) {
+    if (!s.alive || (s.name || "").startsWith("__webcli_tool_") || !["claude", "codex", "agy"].includes(s.kind)) continue;
+    targets.push({
+      key: `webcli:${s.id}`,
+      source: "webcli",
+      id: s.id,
+      agent: s.kind,
+      status: "running",
+      disabled: false,
+      title: `${titleOf(s)} · ${shortPath(s.cwd || "")}`,
+    });
+  }
+  try {
+    const pData = await fetch(new URL("api/persona", BASE), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+    for (const ps of pData?.sessions || []) {
+      for (const a of ps.agents || []) {
+        const st = a.agent_status || "unknown";
+        const name = personaName(a);
+        targets.push({
+          key: `persona:${ps.id}:${a.pane_id}:${a.terminal_id}`,
+          source: "persona",
+          session: ps.id,
+          pane_id: a.pane_id,
+          terminal_id: a.terminal_id,
+          agent: a.agent,
+          status: st,
+          disabled: st === "blocked",
+          title: `${name}${a.cwd ? ` · ${shortPath(a.cwd)}` : ""}`,
+        });
+      }
+    }
+  } catch (_) {
+    // Persona offline is non-fatal; keep webcli targets
+  }
+  broadcastState.targets = targets;
+  broadcastState.loading = false;
+  if (preserveSelection) {
+    const valid = new Set(targets.filter((t) => !t.disabled).map((t) => t.key));
+    broadcastState.selected = new Set([...prevSel].filter((k) => valid.has(k)));
+    renderBroadcastTargets();
+  } else {
+    applyBroadcastSelection("recommended");
+  }
+}
+
+async function openBroadcast() {
+  if (!broadcastDlg) return;
+  const r = currentResourceSummary();
+  broadcastState.preset = r.memPct >= 80 ? "mem" : (r.cpuPct >= 80 && r.memPct < 70 ? "cpu" : "balanced");
+  syncBroadcastPresetBtns();
+  $("#broadcastText").value = buildBroadcastPreset(broadcastState.preset);
+  $("#broadcastResults").hidden = true;
+  $("#broadcastResults").replaceChildren();
+  updateBroadcastStatsPill();
+  if (!broadcastDlg.open) broadcastDlg.showModal();
+  await refreshBroadcastTargets({ preserveSelection: false });
+}
+
+function sendTermBroadcastFallback(sid, clean, submit) {
+  const payload = `\x1b[200~${clean}\x1b[201~`;
+  const existing = state.terms.get(sid);
+  if (existing?.ws?.readyState === WebSocket.OPEN) {
+    existing.ws.send(JSON.stringify({ t: "i", d: payload }));
+    if (submit) setTimeout(() => { if (existing.ws?.readyState === WebSocket.OPEN) existing.ws.send(JSON.stringify({ t: "i", d: "\r" })); }, 160);
+    return Promise.resolve({ ok: true, source: "webcli", id: sid });
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => { if (!settled) { settled = true; resolve(res); } };
+    const ws = new WebSocket(WS_BASE + "ws/term/" + sid);
+    const timer = setTimeout(() => { try { ws.close(); } catch (_) {} finish({ ok: false, source: "webcli", id: sid, error: "连接超时" }); }, 5000);
+    ws.onopen = () => {
+      // Do NOT send {"t":"r"} resize so background sessions never flicker or SIGWINCH.
+      ws.send(JSON.stringify({ t: "i", d: payload }));
+      if (submit) {
+        setTimeout(() => {
+          try { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: "i", d: "\r" })); } catch (_) {}
+          setTimeout(() => { clearTimeout(timer); try { ws.close(); } catch (_) {} finish({ ok: true, source: "webcli", id: sid }); }, 140);
+        }, 160);
+      } else {
+        setTimeout(() => { clearTimeout(timer); try { ws.close(); } catch (_) {} finish({ ok: true, source: "webcli", id: sid }); }, 140);
+      }
+    };
+    ws.onerror = () => { clearTimeout(timer); try { ws.close(); } catch (_) {} finish({ ok: false, source: "webcli", id: sid, error: "WebSocket 失败" }); };
+    ws.onclose = () => { clearTimeout(timer); finish({ ok: false, source: "webcli", id: sid, error: "连接提前关闭" }); };
+  });
+}
+
+function renderBroadcastResults(sent, failed, results) {
+  const box = $("#broadcastResults");
+  const targetByKey = new Map();
+  for (const t of broadcastState.targets) {
+    if (t.source === "webcli") targetByKey.set(`webcli:${t.id}`, t.title);
+    else targetByKey.set(`persona:${t.session}:${t.pane_id}`, t.title);
+  }
+  const sum = el("div", "broadcast-results-sum", `广播完成：成功 ${sent} 个，失败/跳过 ${failed} 个`);
+  const rows = results.map((res) => {
+    const label = res.source === "webcli"
+      ? (targetByKey.get(`webcli:${res.id}`) || res.id)
+      : (targetByKey.get(`persona:${res.session}:${res.pane_id}`) || `${res.session}/${res.pane_id}`);
+    return el("div", "broadcast-res-row " + (res.ok ? "ok" : "err"), `${res.ok ? "✓" : "✗"} ${label}${res.ok ? "" : ` — ${res.error || "失败"}`}`);
+  });
+  box.replaceChildren(sum, ...rows);
+  box.hidden = false;
+}
+
+async function sendBroadcast() {
+  if (broadcastState.busy) return;
+  const raw = ($("#broadcastText").value || "").trim();
+  const clean = raw.replace(/\s*\r?\n\s*/g, " ").trim();
+  if (!clean) { toast("请输入要广播的提醒内容"); return; }
+  const picked = broadcastState.targets.filter((t) => broadcastState.selected.has(t.key) && !t.disabled);
+  if (!picked.length) { toast("请至少选择一个 Agent"); return; }
+  const submit = !!$("#broadcastSubmit").checked;
+  const webcliTargets = picked.filter((t) => t.source === "webcli");
+  const personaTargets = picked.filter((t) => t.source === "persona");
+
+  broadcastState.busy = true;
+  $("#broadcastSendBtn").disabled = true;
+  $("#broadcastSendBtn").textContent = "广播中…";
+  renderBroadcastTargets();
+  try {
+    let sent = 0;
+    let failed = 0;
+    let results = [];
+    if (state.meta?.broadcast) {
+      const resp = await api("api/broadcast", {
+        method: "POST",
+        body: {
+          text: clean,
+          submit,
+          webcli_ids: webcliTargets.map((t) => t.id),
+          persona_targets: personaTargets.map((t) => ({
+            session: t.session, pane_id: t.pane_id, terminal_id: t.terminal_id, agent: t.agent,
+          })),
+        },
+      });
+      sent = resp.sent || 0;
+      failed = resp.failed || 0;
+      results = resp.results || [];
+    } else {
+      // Zero-restart fallback against live server.py without /api/broadcast
+      const wRes = await Promise.all(webcliTargets.map((t) => sendTermBroadcastFallback(t.id, clean, submit)));
+      for (const r of wRes) {
+        if (r.ok) sent++; else failed++;
+        results.push(r);
+      }
+      if (personaTargets.length) {
+        try {
+          const { data } = await runTool({
+            action: "persona_broadcast",
+            text: clean,
+            targets: personaTargets.map((t) => ({
+              session: t.session, pane_id: t.pane_id, terminal_id: t.terminal_id, agent: t.agent,
+            })),
+          }, { label: "broadcast" });
+          sent += data.sent || 0;
+          failed += data.failed || 0;
+          results.push(...(data.results || []));
+        } catch (err) {
+          failed += personaTargets.length;
+          for (const pt of personaTargets) {
+            results.push({ ok: false, source: "persona", session: pt.session, pane_id: pt.pane_id, error: err.message });
+          }
+        }
+      }
+    }
+    renderBroadcastResults(sent, failed, results);
+    toast(failed ? `已广播给 ${sent} 个 Agent（失败/跳过 ${failed}）` : `已广播给 ${sent} 个 Agent`);
+  } catch (err) {
+    toast("广播失败：" + err.message);
+  } finally {
+    broadcastState.busy = false;
+    $("#broadcastSendBtn").textContent = "立即广播";
+    renderBroadcastTargets();
+  }
+}
+
+$("#sideBroadcastTool")?.addEventListener("click", openBroadcast);
+$("#sideBroadcastBtn")?.addEventListener("click", openBroadcast);
+$("#broadcastChip")?.addEventListener("click", openBroadcast);
+$("#personaBroadcastBtn")?.addEventListener("click", openBroadcast);
+$("#monBroadcastBtn")?.addEventListener("click", openBroadcast);
+$("#broadcastClose")?.addEventListener("click", () => broadcastDlg.close());
+$("#broadcastCancelBtn")?.addEventListener("click", () => broadcastDlg.close());
+broadcastDlg?.addEventListener("click", (e) => { if (e.target === broadcastDlg) broadcastDlg.close(); });
+$("#broadcastRefreshBtn")?.addEventListener("click", () => refreshBroadcastTargets({ preserveSelection: true }));
+$("#broadcastSendBtn")?.addEventListener("click", sendBroadcast);
+document.querySelectorAll("#broadcastPresets [data-preset]").forEach((btn) => {
+  btn.onclick = () => {
+    broadcastState.preset = btn.dataset.preset;
+    syncBroadcastPresetBtns();
+    $("#broadcastText").value = buildBroadcastPreset(broadcastState.preset);
+  };
+});
+document.querySelectorAll("#broadcastDlg [data-sel]").forEach((btn) => {
+  btn.onclick = () => applyBroadcastSelection(btn.dataset.sel);
+});
 window.addEventListener("pagehide", () => { browserCtl?.destroy(); wechatCtl?.destroy(); });
 
 // ---------- boot ----------
+const IS_MAC = /Mac|iPhone|iPad/i.test(navigator.userAgentData?.platform || navigator.platform || navigator.userAgent);
+if (IS_MAC) {
+  document.querySelectorAll(".keys kbd").forEach((k) => { if (k.textContent === "Alt") k.textContent = "⌥"; });
+  document.querySelectorAll("[title*='Alt+']").forEach((node) => {
+    node.title = node.title.replace(/Alt\+/g, "⌥");
+  });
+}
 (async () => {
   try {
     state.meta = await api("api/meta");

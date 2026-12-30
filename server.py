@@ -582,6 +582,7 @@ class MetaHandler(JsonHandler):
             "persona_diag": True,
             "persona_web": True,
             "persona_web_path": "persona-app/",
+            "broadcast": True,
             "browser": browser_desktop.browser_meta(profile="browser"),
             "wechat": browser_desktop.browser_meta(profile="wechat"),
         })
@@ -965,6 +966,141 @@ def persona_action(session, action, body):
     if not isinstance(data.get("result"), dict):
         raise PersonaError("herdr 返回结果不完整，请刷新确认状态")
     return {"ok": True}
+
+
+def persona_broadcast(targets, text):
+    clean = re.sub(r"\s*\r?\n\s*", " ", text).strip()
+    prompt_text = (" " + clean) if clean.startswith("-") else clean
+    sockets = persona_sockets()
+    snapshots = {}
+    results = []
+    sent = 0
+    failed = 0
+    for t in targets:
+        if not isinstance(t, dict):
+            failed += 1
+            results.append({"ok": False, "source": "persona", "error": "无效目标"})
+            continue
+        sess = str(t.get("session") or "")
+        pane = str(t.get("pane_id") or "")
+        term_id = t.get("terminal_id")
+        agent = t.get("agent")
+        entry = {"source": "persona", "session": sess, "pane_id": pane, "agent": agent or ""}
+        if not re.fullmatch(PERSONA_SESSION, sess) or not re.fullmatch(PERSONA_RENAME["agent"], pane):
+            failed += 1
+            results.append({**entry, "ok": False, "error": "无效的 herdr 目标"})
+            continue
+        sock_path = sockets.get(sess)
+        if not sock_path:
+            failed += 1
+            results.append({**entry, "ok": False, "error": "herdr 会话已离线"})
+            continue
+        if sess not in snapshots:
+            try:
+                snapshots[sess] = persona_snapshot(sess, sock_path)
+            except PersonaError as e:
+                snapshots[sess] = str(e)
+        snap = snapshots[sess]
+        if isinstance(snap, str):
+            failed += 1
+            results.append({**entry, "ok": False, "error": snap})
+            continue
+        item = next((a for a in snap["agents"] if a.get("pane_id") == pane), None)
+        if (
+            item is None
+            or not isinstance(term_id, str)
+            or item.get("terminal_id") != term_id
+            or item.get("agent") != agent
+        ):
+            failed += 1
+            results.append({**entry, "ok": False, "error": "Agent 已变更或离开，请刷新列表"})
+            continue
+        status = item.get("agent_status") or "unknown"
+        entry["status"] = status
+        if status == "blocked":
+            failed += 1
+            results.append({**entry, "ok": False, "error": "Agent 正在等待确认，已跳过"})
+            continue
+        try:
+            data = persona_run("herdr", "agent", "prompt", pane, prompt_text,
+                               session=sess, socket=sock_path)
+            if not isinstance(data.get("result"), dict):
+                raise PersonaError("herdr 返回结果不完整，请刷新确认状态")
+            sent += 1
+            results.append({**entry, "ok": True})
+        except PersonaError as e:
+            failed += 1
+            results.append({**entry, "ok": False, "error": str(e)})
+    return {"sent": sent, "failed": failed, "results": results}
+
+
+class BroadcastHandler(JsonHandler):
+    lock = asyncio.Semaphore(2)
+
+    def prepare(self):
+        if not ipaddress.ip_address(self.request.remote_ip).is_loopback:
+            raise tornado.web.HTTPError(403)
+
+    async def post(self):
+        body = self.body()
+        if not isinstance(body, dict) or len(self.request.body) > 65536:
+            return self.reply({"ok": False, "error": "无效的广播请求"}, 400)
+        text = body.get("text")
+        if not isinstance(text, str) or not text.strip():
+            return self.reply({"ok": False, "error": "请输入要广播的提醒内容"}, 400)
+        if len(text) > 4000:
+            return self.reply({"ok": False, "error": "广播内容最多 4000 字"}, 400)
+        if re.search(r"[\ud800-\udfff]", text) or re.search(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", text):
+            return self.reply({"ok": False, "error": "广播内容包含无效或终端控制字符"}, 400)
+        clean = re.sub(r"\s*\r?\n\s*", " ", text).strip()
+        submit = body.get("submit", True) is not False
+        webcli_ids = body.get("webcli_ids") or []
+        persona_targets = body.get("persona_targets") or []
+        if not isinstance(webcli_ids, list) or not isinstance(persona_targets, list):
+            return self.reply({"ok": False, "error": "无效的目标列表"}, 400)
+        if len(webcli_ids) > 64 or len(persona_targets) > 64:
+            return self.reply({"ok": False, "error": "单次每类最多广播 64 个目标"}, 400)
+        if not webcli_ids and not persona_targets:
+            return self.reply({"ok": False, "error": "请至少选择一个 Agent"}, 400)
+
+        sent = 0
+        failed = 0
+        results = []
+        payload = f"\x1b[200~{clean}\x1b[201~".encode("utf-8")
+        loop = tornado.ioloop.IOLoop.current()
+        for sid in webcli_ids:
+            sid_s = str(sid)
+            s = Hub.sessions.get(sid_s)
+            if s is None:
+                failed += 1
+                results.append({"ok": False, "source": "webcli", "id": sid_s, "error": "会话不存在"})
+                continue
+            if not s.alive:
+                failed += 1
+                results.append({"ok": False, "source": "webcli", "id": sid_s, "error": "会话已退出"})
+                continue
+            if (s.name or "").startswith("__webcli_tool_") or s.kind not in ("claude", "codex", "agy"):
+                failed += 1
+                results.append({"ok": False, "source": "webcli", "id": sid_s, "error": "仅支持向 Agent 会话广播"})
+                continue
+            try:
+                s.write(payload)
+                if submit:
+                    loop.call_later(0.16, lambda sess=s: sess.alive and sess.write(b"\r"))
+                sent += 1
+                results.append({"ok": True, "source": "webcli", "id": sid_s, "kind": s.kind})
+            except OSError:
+                failed += 1
+                results.append({"ok": False, "source": "webcli", "id": sid_s, "error": "写入终端失败"})
+
+        if persona_targets:
+            async with self.lock:
+                p_res = await asyncio.to_thread(persona_broadcast, persona_targets, clean)
+            sent += p_res["sent"]
+            failed += p_res["failed"]
+            results.extend(p_res["results"])
+
+        self.reply({"ok": True, "sent": sent, "failed": failed, "results": results})
 
 
 class PersonaDiagHandler(JsonHandler):
@@ -1808,6 +1944,7 @@ def make_app():
         (r"/api/complete", CompleteHandler),
         (r"/api/upload", UploadHandler),
         (r"/api/history", HistoryHandler),
+        (r"/api/broadcast", BroadcastHandler),
         (r"/api/persona/diagnose", PersonaDiagHandler),
         (r"/api/persona/hub-action", PersonaHubActionHandler),
         (r"/api/persona(?:/(?P<doctor>doctor)|/(?P<session>" + PERSONA_SESSION +

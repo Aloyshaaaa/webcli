@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="stylesheet" href="vendor/xterm.css">
-  <link rel="stylesheet" href="style.css?v=12">
+  <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
   <div class="app" id="app">
@@ -33,6 +33,7 @@
           <button class="btn side-tool" id="sideFilesBtn" type="button" aria-haspopup="dialog" title="浏览并打开开发机上的文件 (Alt+O)">文件</button>
           <button class="btn side-tool" id="sidePdfBtn" type="button" aria-haspopup="dialog" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译</button>
           <button class="btn side-tool overleaf-tool" id="sideOverleafBtn" type="button" title="在新标签页打开本地 Overleaf LaTeX 编辑器">Overleaf</button>
+          <button class="btn side-tool broadcast-tool" id="sideBroadcastTool" type="button" aria-haspopup="dialog" title="一键向运行中的 Agent 广播降载/防 OOM 提醒 (Alt+G / Ctrl+Shift+G)">广播</button>
         </div>
         <button class="btn browser-entry" id="browserSideEntry" type="button" aria-pressed="false" hidden>
           <span class="browser-entry-main"><i class="dot browser-state" id="browserSideDot" data-state="idle"></i>浏览器</span>
@@ -43,12 +44,13 @@
           <span aria-hidden="true">›</span>
         </button>
         <button class="btn persona-entry" id="personaBtn" type="button" aria-pressed="false" hidden>Persona <span aria-hidden="true">›</span></button>
+        <button class="btn broadcast-alert-btn" id="sideBroadcastBtn" type="button" hidden title="一键向运行中的 Agent 广播降载/防 OOM 提醒 (Alt+G)">⚠ 负载偏高 · 一键广播提醒</button>
         <button class="mon" id="monBtn" type="button" aria-haspopup="dialog" title="资源监控：点开看 CPU、内存与 GPFS 持久盘详情">
           <span class="mon-row"><span class="mon-label">CPU</span><span class="meter" id="cpuMeter"><i></i></span><span class="mon-val" id="cpuVal">…</span></span>
           <span class="mon-row"><span class="mon-label">内存</span><span class="meter" id="memMeter"><i></i></span><span class="mon-val" id="memVal">…</span></span>
           <span class="mon-row"><span class="mon-label">GPFS</span><span class="meter" id="gpfsMeter"><i></i></span><span class="mon-val" id="gpfsVal">…</span></span>
         </button>
-        <p class="keys"><kbd>Alt</kbd>+<kbd>N</kbd> 新建 · <kbd>Alt</kbd>+<kbd>O</kbd> 文件 · <kbd>Alt</kbd>+<kbd>P</kbd> 编译 · <kbd>Alt</kbd>+<kbd>W</kbd> 浏览器 · <kbd>Alt</kbd>+<kbd>V</kbd> 微信 · <kbd>Alt</kbd>+<kbd>B</kbd> 侧栏</p>
+        <p class="keys"><kbd>Alt</kbd>+<kbd>N</kbd> 新建 · <kbd>Alt</kbd>+<kbd>O</kbd> 文件 · <kbd>Alt</kbd>+<kbd>P</kbd> 编译 · <kbd>Alt</kbd>+<kbd>G</kbd> 广播 · <kbd>Alt</kbd>+<kbd>W</kbd> 浏览器 · <kbd>Alt</kbd>+<kbd>V</kbd> 微信 · <kbd>Alt</kbd>+<kbd>B</kbd> 侧栏</p>
       </footer>
     </aside>
 
@@ -61,6 +63,7 @@
         <span class="spacer"></span>
         <span class="bar-status" id="barStatus"></span>
         <button class="chip" id="loadChip" type="button" hidden></button>
+        <button class="chip chip-broadcast" id="broadcastChip" type="button" hidden title="一键向运行中的 Agent 广播降载/防 OOM 提醒 (Alt+G)">📣 提醒降载</button>
         <button class="btn" id="transcriptBtn" hidden>对话记录</button>
         <button class="btn ghost" id="filesBtn" type="button" title="浏览并打开开发机上的文件 (Alt+O)">打开文件</button>
         <button class="btn ghost" id="pdfBtn" type="button" title="编译 LaTeX / Markdown / HTML 为 PDF (Alt+P)">编译 PDF</button>
@@ -81,6 +84,7 @@
           <span class="bar-name">Persona</span>
           <span class="bar-status" id="personaViewMeta">连接中…</span>
           <span class="spacer"></span>
+          <button class="chip chip-broadcast" id="personaBroadcastBtn" type="button" hidden title="一键向运行中的 Agent 广播降载/防 OOM 提醒 (Alt+G)">📣 提醒降载</button>
           <button class="btn ghost" id="personaViewReload" type="button" title="重新加载 Persona 官方网页端">刷新</button>
           <button class="btn ghost" id="personaViewTab" type="button" title="在新标签页打开完整 Persona 官方网页端">新标签页</button>
           <button class="btn ghost" id="personaDiagBtn" type="button" aria-haspopup="dialog" title="查看本机 Persona Link、Node 体检与 herdr 终端诊断">节点诊断</button>
@@ -279,6 +283,7 @@
       <header class="mon-head">
         <h2 id="monTitle">资源监控</h2>
         <span class="mon-sub" id="monSub"></span>
+        <button class="btn small-btn broadcast-open-btn" id="monBroadcastBtn" type="button" title="一键向运行中的 Agent 广播降载/防 OOM 提醒 (Alt+G)">📣 广播提醒</button>
         <button class="icon-btn" id="monClose" type="button" aria-label="关闭">×</button>
       </header>
       <div class="tiles">
@@ -609,6 +614,47 @@
     </div>
   </dialog>
 
+  <dialog class="dlg mon-dlg broadcast-dlg" id="broadcastDlg" aria-labelledby="broadcastTitle">
+    <div class="mon-panel">
+      <header class="mon-head broadcast-head">
+        <h2 id="broadcastTitle">📣 一键广播提醒 Agent</h2>
+        <span class="gpfs-pill" id="broadcastStatsPill" data-level="ok">读取中…</span>
+        <span class="spacer"></span>
+        <button class="icon-btn" id="broadcastClose" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="broadcast-presets" id="broadcastPresets" role="group" aria-label="提醒模板">
+        <button class="btn small-btn" type="button" data-preset="balanced">降载防 OOM</button>
+        <button class="btn small-btn" type="button" data-preset="mem">内存告急</button>
+        <button class="btn small-btn" type="button" data-preset="cpu">CPU 过载</button>
+      </div>
+      <label class="field broadcast-field">
+        <span>广播内容 <em>会自动合并换行为单行发送到各 Agent</em></span>
+        <textarea id="broadcastText" rows="3" maxlength="2000" spellcheck="false" placeholder="输入要广播给运行中 Agent 的提醒…"></textarea>
+      </label>
+      <label class="broadcast-check">
+        <input type="checkbox" id="broadcastSubmit" checked>
+        <span>自动按回车提交（仅影响 webcli 终端；Persona 通过 herdr prompt 直接提交）</span>
+      </label>
+      <div class="broadcast-toolbar">
+        <div class="broadcast-filters" role="group" aria-label="快速选择">
+          <button class="btn ghost small-btn" type="button" data-sel="recommended">默认推荐</button>
+          <button class="btn ghost small-btn" type="button" data-sel="working">仅运行中</button>
+          <button class="btn ghost small-btn" type="button" data-sel="all">含已完成</button>
+          <button class="btn ghost small-btn" type="button" data-sel="none">全不选</button>
+        </div>
+        <span class="spacer"></span>
+        <span class="broadcast-count" id="broadcastSelCount">已选 0</span>
+        <button class="btn ghost small-btn" id="broadcastRefreshBtn" type="button">刷新目标</button>
+      </div>
+      <div class="broadcast-list" id="broadcastTargets" aria-live="polite"></div>
+      <div class="broadcast-results" id="broadcastResults" hidden aria-live="polite"></div>
+      <div class="dlg-actions broadcast-actions">
+        <button class="btn ghost" id="broadcastCancelBtn" type="button">关闭</button>
+        <button class="btn primary" id="broadcastSendBtn" type="button">立即广播</button>
+      </div>
+    </div>
+  </dialog>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="vendor/xterm.js"></script>
@@ -617,6 +663,6 @@
   <script src="vendor/addon-unicode11.js"></script>
   <script src="vendor/addon-clipboard.js"></script>
   <script src="vendor/addon-web-links.js"></script>
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
