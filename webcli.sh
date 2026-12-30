@@ -16,7 +16,17 @@ PIDFILE="$DIR/logs/webcli.pid"
 LOG="$DIR/logs/webcli.log"
 mkdir -p "$DIR/logs"
 
-running() { [[ -f $PIDFILE ]] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; }
+running() {
+  [[ -f $PIDFILE ]] || return 1
+  local p
+  p="$(cat "$PIDFILE" 2>/dev/null || true)"
+  [[ -n "$p" && "$p" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$p" 2>/dev/null || return 1
+  if [[ -r "/proc/$p/cmdline" ]]; then
+    tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -Fq "$DIR/server.py" || return 1
+  fi
+  return 0
+}
 
 start() {
   if running; then echo "already running (pid $(cat "$PIDFILE")) on $HOST:$PORT"; return; fi

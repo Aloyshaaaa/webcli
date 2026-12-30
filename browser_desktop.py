@@ -214,6 +214,31 @@ def browser_meta(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
     }
 
 
+def _unix_socket_listening(path):
+    """Return True/False if /proc/net/unix shows a listening stream socket for path, else None."""
+    try:
+        with open("/proc/net/unix", encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        return None
+    targets = {path, os.path.realpath(path)}
+    for line in lines[1:]:
+        parts = line.split(None, 7)
+        if len(parts) < 8:
+            continue
+        flags_hex, sock_type, state, sock_path = parts[3], parts[4], parts[5], parts[7].strip()
+        if sock_type != "0001" or state != "01":
+            continue
+        try:
+            if (int(flags_hex, 16) & 0x10000) == 0:
+                continue
+        except ValueError:
+            continue
+        if sock_path in targets:
+            return True
+    return False
+
+
 def _check_endpoint_ready(endpoint):
     kind = endpoint[0]
     if kind == "unix":
@@ -301,6 +326,10 @@ def browser_status(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
         app_comp = components.get(prof["app_component"]) or components.get("app") or components.get("browser")
         app_running = app_comp.get("running", sock_ready) if app_comp else sock_ready
     else:
+        if endpoint is not None and endpoint[0] == "unix" and sock_ready:
+            listening = _unix_socket_listening(endpoint[1])
+            if listening is False:
+                sock_ready = False
         running = bool(sock_ready)
         app_running = bool(sock_ready)
 

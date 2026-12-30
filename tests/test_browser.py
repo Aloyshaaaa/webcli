@@ -190,6 +190,48 @@ esac
         self.assertFalse(st["running"])
         self.assertFalse(st["browser_running"])
 
+    def test_unix_socket_listener_check_without_cmd(self):
+        stale_sock = self.dir / "stale-nocmd.sock"
+        srv_stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv_stale.bind(str(stale_sock))
+        srv_stale.close()
+
+        env_stale = self.dir / "stale.env"
+        env_stale.write_text(f"WEBCLI_BROWSER_SOCK={stale_sock}\n", encoding="utf-8")
+        with patch.dict(os.environ, {}, clear=True):
+            st_stale = browser_desktop.browser_status(str(env_stale))
+        self.assertFalse(st_stale["sock_ready"])
+        self.assertFalse(st_stale["running"])
+        self.assertFalse(st_stale["browser_running"])
+
+        fail_ctl = self.dir / "fail-ctl.sh"
+        fail_ctl.write_text("#!/bin/bash\nexit 1\n", encoding="utf-8")
+        fail_ctl.chmod(0o755)
+        env_fail = self.dir / "fail.env"
+        env_fail.write_text(
+            f"WEBCLI_BROWSER_SOCK={stale_sock}\nWEBCLI_BROWSER_CMD={fail_ctl}\n",
+            encoding="utf-8",
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            st_fail = browser_desktop.browser_status(str(env_fail))
+        self.assertFalse(st_fail["sock_ready"])
+        self.assertFalse(st_fail["running"])
+
+        live_sock = self.dir / "live-nocmd.sock"
+        srv_live = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            srv_live.bind(str(live_sock))
+            srv_live.listen(1)
+            env_live = self.dir / "live.env"
+            env_live.write_text(f"WEBCLI_BROWSER_SOCK={live_sock}\n", encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                st_live = browser_desktop.browser_status(str(env_live))
+            self.assertTrue(st_live["sock_ready"])
+            self.assertTrue(st_live["running"])
+            self.assertTrue(st_live["browser_running"])
+        finally:
+            srv_live.close()
+
     def test_tools_dispatch_browser_actions(self):
         with patch.object(browser_desktop, "browser_status", return_value={"ok": True, "enabled": True, "running": False}):
             res = tools.dispatch({"action": "browser_status"})
