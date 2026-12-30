@@ -3682,7 +3682,7 @@ async function probeBrowserAvailability() {
       fetch(new URL("api/browser/status", BASE), { cache: "no-store" })
         .then((r) => r.json())
         .then((st) => {
-          if (st?.ok) setBrowserSideDot(st.sock_ready ? "connected" : "idle");
+          if (st?.ok) setBrowserSideDot((st.running ?? st.sock_ready) ? "connected" : "idle");
         })
         .catch(() => {});
     }
@@ -3694,7 +3694,7 @@ async function probeBrowserAvailability() {
     if (data?.ok && data.enabled) {
       state.browserMeta = data;
       setBrowserEntriesVisible(true);
-      setBrowserSideDot(data.sock_ready ? "connected" : "idle");
+      setBrowserSideDot((data.running ?? data.sock_ready) ? "connected" : "idle");
       if (state.view === "browser") openBrowserView();
     }
   } catch (_) {
@@ -3802,7 +3802,7 @@ async function probeWechatAvailability() {
       fetch(new URL("api/wechat/status", BASE), { cache: "no-store" })
         .then((r) => r.json())
         .then((st) => {
-          if (st?.ok) setWechatSideDot(st.sock_ready ? "connected" : "idle");
+          if (st?.ok) setWechatSideDot((st.running ?? st.sock_ready) ? "connected" : "idle");
         })
         .catch(() => {});
     }
@@ -3814,7 +3814,7 @@ async function probeWechatAvailability() {
     if (data?.ok && data.enabled) {
       state.wechatMeta = data;
       setWechatEntriesVisible(true);
-      setWechatSideDot(data.sock_ready ? "connected" : "idle");
+      setWechatSideDot((data.running ?? data.sock_ready) ? "connected" : "idle");
       if (state.view === "wechat") openWechatView();
     }
   } catch (_) {

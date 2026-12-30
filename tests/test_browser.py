@@ -160,6 +160,36 @@ esac
         self.assertEqual(url_log.read_text(encoding="utf-8").strip(), "https://example.org/test")
         self.assertEqual(type_log.read_text(encoding="utf-8").strip(), "你好 webcli")
 
+    def test_stale_unix_socket_reported_not_ready_when_desktop_stopped(self):
+        sock_path = self.dir / "stale-rfb.sock"
+        srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        srv.bind(str(sock_path))
+        srv.close()  # Leave stale socket file on disk with no listener
+
+        ctl = self.dir / "stopped-ctl.sh"
+        ctl.write_text(
+            "#!/bin/bash\n"
+            "echo 'desktop stopped'\n"
+            "echo 'browser stopped'\n"
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        ctl.chmod(0o755)
+
+        env_file = self.dir / ".env"
+        env_file.write_text(
+            f"WEBCLI_BROWSER_SOCK={sock_path}\n"
+            f"WEBCLI_BROWSER_CMD={ctl}\n",
+            encoding="utf-8",
+        )
+
+        with patch.dict(os.environ, {}, clear=True):
+            st = browser_desktop.browser_status(str(env_file))
+        self.assertTrue(st["enabled"])
+        self.assertFalse(st["sock_ready"])
+        self.assertFalse(st["running"])
+        self.assertFalse(st["browser_running"])
+
     def test_tools_dispatch_browser_actions(self):
         with patch.object(browser_desktop, "browser_status", return_value={"ok": True, "enabled": True, "running": False}):
             res = tools.dispatch({"action": "browser_status"})

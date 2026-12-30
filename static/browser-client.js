@@ -478,11 +478,13 @@ export function createBrowserController(opts) {
   };
   syncScaleBtn();
 
+  const isRunning = (st) => !!(st?.running ?? st?.sock_ready);
+
   const syncControls = () => {
     const canControl = !!(status?.can_control ?? profileMeta()?.can_control);
     const canOpenUrl = !!(status?.can_open_url ?? profileMeta()?.can_open_url);
     const canType = !!(status?.can_type ?? profileMeta()?.can_type);
-    const running = !!status?.sock_ready;
+    const running = isRunning(status);
 
     if (els.urlForm) els.urlForm.hidden = !canOpenUrl;
     if (els.urlInput) els.urlInput.disabled = busy;
@@ -631,7 +633,7 @@ export function createBrowserController(opts) {
           title: clean ? `已断开${prof.label}` : `${prof.label}连接中断`,
           desc: lastChannelError || (clean ? prof.disconnectCleanDesc : prof.disconnectErrDesc),
           primaryLabel: "重新连接",
-          primaryAction: () => connect(),
+          primaryAction: () => refreshStatus({ autoConnect: true }),
           stateKey: clean ? "idle" : "error",
           badge: clean ? "已断开" : "连接中断",
         });
@@ -693,7 +695,7 @@ export function createBrowserController(opts) {
         });
         return st;
       }
-      if (st.sock_ready) {
+      if (isRunning(st)) {
         if (connected || connecting) {
           if (connected) setDot("connected", "已连接", desktopName || "已连接");
           return st;
@@ -761,7 +763,7 @@ export function createBrowserController(opts) {
     });
     try {
       status = await callAction("start");
-      if (status.sock_ready) {
+      if (isRunning(status)) {
         busy = false;
         syncControls();
         connect();
@@ -824,7 +826,7 @@ export function createBrowserController(opts) {
     try {
       status = await callAction(prof.restartOp);
       toast(prof.restartDoneToast);
-      if (!connected && status.sock_ready) {
+      if (!connected && isRunning(status)) {
         busy = false;
         syncControls();
         connect();
@@ -949,7 +951,7 @@ export function createBrowserController(opts) {
     };
   }
   if (els.scaleBtn) els.scaleBtn.onclick = toggleScaleMode;
-  if (els.reconnectBtn) els.reconnectBtn.onclick = () => connect();
+  if (els.reconnectBtn) els.reconnectBtn.onclick = () => refreshStatus({ autoConnect: true });
   if (els.restartChromeBtn) els.restartChromeBtn.onclick = () => restartChrome();
   if (els.powerBtn) els.powerBtn.onclick = () => stopDesktop();
 

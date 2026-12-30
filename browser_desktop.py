@@ -295,6 +295,8 @@ def browser_status(env_file=DEFAULT_ENV_FILE, *, profile="browser"):
 
     if components:
         desktop_running = components.get("desktop", {}).get("running", sock_ready)
+        if not desktop_running:
+            sock_ready = False
         running = bool(sock_ready and desktop_running) if endpoint is not None else bool(desktop_running)
         app_comp = components.get(prof["app_component"]) or components.get("app") or components.get("browser")
         app_running = app_comp.get("running", sock_ready) if app_comp else sock_ready
